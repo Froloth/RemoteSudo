@@ -37,8 +37,15 @@ let package = Package(
             ]
         ),
         .target(
+            name: "RemoteSudoVirtualDisplay",
+            linkerSettings: [
+                .linkedFramework("CoreGraphics"),
+            ]
+        ),
+        .target(
             name: "KcSecretMacRuntime",
             dependencies: [
+                "RemoteSudoVirtualDisplay",
                 .product(name: "KcSecretDomain", package: "KcSecretShared"),
                 .product(name: "KcSecretCrypto", package: "KcSecretShared"),
                 .product(name: "KcSecretStorage", package: "KcSecretShared"),

@@ -466,6 +466,9 @@ final class KCSecretIOSAppModel {
             }
         )
         self.remoteHosts = hostsModel
+        swiftailManager.onWillReconnect = { [weak hostsModel] in
+            hostsModel?.invalidateProbeStates()
+        }
         swiftailManager.onBecameReady = { [weak hostsModel] in
             guard let hostsModel else { return }
             for profile in hostsModel.profiles where !(profile.requireTailscalePeer && !profile.isTailscaleHost) {
@@ -1210,6 +1213,7 @@ final class KCSecretIOSAppModel {
         isSceneActive = isActive
         if phase == .background {
             inBackground = true
+            swiftail.didEnterBackground()
             acceptedInvitations.cancelAutomaticOpen()
             // Only cancel and re-arm automatic biometric unlock after a true background round-trip,
             // never on transient `.inactive` overlays (Face ID, Touch ID, permission alerts).
@@ -1220,7 +1224,11 @@ final class KCSecretIOSAppModel {
             return
         }
         guard isActive else { return }
+        let returningFromBackground = inBackground
         inBackground = false
+        if returningFromBackground {
+            swiftail.didBecomeActive()
+        }
         expireInvitations()
         openAcceptedInvitationIfReady()
         if core.sync.lastCompletedAt.map({ Date().timeIntervalSince($0) >= 3 }) ?? true {

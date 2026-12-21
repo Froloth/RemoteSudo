@@ -69,11 +69,13 @@ public final class SwiftailClientNode: @unchecked Sendable {
     public let hostname: String
 
     private let lock = NSLock()
+    private let pathMonitor = SwiftailPathMonitor()
     private var snapshot = SwiftailClientSnapshot()
     private var node: TailnetNode?
     private var runTask: Task<Void, Never>?
     private var eventTask: Task<Void, Never>?
     private var onSnapshotChange: (@Sendable (SwiftailClientSnapshot) -> Void)?
+    private var onNetworkPathChange: (@Sendable () -> Void)?
 
     public init(stateDirectory: URL, hostname: String) {
         self.stateDirectory = stateDirectory
@@ -104,6 +106,12 @@ public final class SwiftailClientNode: @unchecked Sendable {
         lock.unlock()
     }
 
+    public func setNetworkPathChangeObserver(_ observer: (@Sendable () -> Void)?) {
+        lock.lock()
+        onNetworkPathChange = observer
+        lock.unlock()
+    }
+
     public func start(authKey: String? = nil) throws {
         lock.lock()
         if node != nil {
@@ -121,6 +129,12 @@ public final class SwiftailClientNode: @unchecked Sendable {
         )
         let createdNode = try TailnetNode(configuration: config, device: .inProcess)
         updateSnapshot(SwiftailClientSnapshot(state: .starting))
+
+        pathMonitor.start(forwardingTo: createdNode) { [weak self] _ in
+            guard let self else { return }
+            let observer = self.lock.withLock { self.onNetworkPathChange }
+            observer?()
+        }
 
         let runner = Task { [weak self] in
             do {
@@ -149,6 +163,7 @@ public final class SwiftailClientNode: @unchecked Sendable {
     }
 
     public func stop() {
+        pathMonitor.stop()
         lock.lock()
         let rTask = runTask
         let eTask = eventTask
@@ -163,6 +178,7 @@ public final class SwiftailClientNode: @unchecked Sendable {
     }
 
     public func stopAndWait() async {
+        pathMonitor.stop()
         let (rTask, eTask): (Task<Void, Never>?, Task<Void, Never>?) = lock.withLock {
             let r = runTask
             let e = eventTask
@@ -176,6 +192,43 @@ public final class SwiftailClientNode: @unchecked Sendable {
         await eTask?.value
         await rTask?.value
         updateSnapshot(SwiftailClientSnapshot(state: .stopped))
+    }
+
+    /// Cleanly tears down and restarts the in-process node using the stored identity so stale
+    /// sockets, DERP links, and Control streams left behind by iOS background suspension recover.
+    public func restart(authKey: String? = nil) async throws {
+        await stopAndWait()
+        try start(authKey: authKey)
+    }
+
+    /// Re-feeds the current network interface to the running node to pick up IP changes or restart STUN.
+    public func refreshNetworkPath() {
+        pathMonitor.refreshNow()
+    }
+
+    /// Waits up to `timeoutSeconds` for the node to reach `isReadyForConnections`.
+    /// Returns `false` early if the node transitions into a terminal or login-required state.
+    public func waitUntilReady(timeoutSeconds: TimeInterval = 8) async -> Bool {
+        let deadline = ContinuousClock.now + .milliseconds(max(100, Int(timeoutSeconds * 1000)))
+        while !Task.isCancelled {
+            let snap = currentSnapshot()
+            if snap.isReadyForConnections {
+                return true
+            }
+            switch snap.state {
+            case .starting:
+                break
+            case .running:
+                if snap.isTailnetLockBlocked { return false }
+            case .stopped, .failed, .needsLogin, .needsMachineAuth:
+                return false
+            }
+            if ContinuousClock.now >= deadline {
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(75))
+        }
+        return false
     }
 
     public func resetTailnetLockState() async throws {
@@ -205,24 +258,41 @@ public final class SwiftailClientNode: @unchecked Sendable {
     }
 
     /// Returns a `SwiftailRFBTransport` when `host` is a Tailscale address and the in-process node
-    /// is connected and unlocked. Otherwise returns `nil` so the caller can use OS networking.
+    /// is connected or currently starting/reconnecting. While `.starting`, the transport waits for
+    /// readiness within `connectTimeoutSeconds` instead of falling back prematurely to OS networking.
     public func makeRFBTransportIfAvailable(
         host: String,
         port: UInt16 = 5900,
         connectTimeoutSeconds: TimeInterval = 15
     ) -> (any RFBTransport)? {
-        guard RemoteHostAddressClassifier.isTailscaleHost(host),
-              currentSnapshot().isReadyForConnections,
-              let active = activeNode()
-        else {
+        guard RemoteHostAddressClassifier.isTailscaleHost(host) else {
             return nil
         }
-        return SwiftailRFBTransport(
-            node: active,
-            host: host,
-            port: port,
-            connectTimeoutSeconds: connectTimeoutSeconds
-        )
+        let snap = currentSnapshot()
+        if snap.isReadyForConnections, let active = activeNode() {
+            return SwiftailRFBTransport(
+                node: active,
+                host: host,
+                port: port,
+                connectTimeoutSeconds: connectTimeoutSeconds
+            )
+        }
+        if snap.state == .starting, activeNode() != nil {
+            return SwiftailRFBTransport(
+                host: host,
+                port: port,
+                connectTimeoutSeconds: connectTimeoutSeconds,
+                dial: { [weak self] targetHost, targetPort in
+                    guard let self else { throw ConnectionError.notRunning }
+                    let ready = await self.waitUntilReady(timeoutSeconds: min(connectTimeoutSeconds, 8))
+                    guard ready, let active = self.activeNode() else {
+                        throw ConnectionError.notRunning
+                    }
+                    return try await active.connect(to: targetHost, port: targetPort)
+                }
+            )
+        }
+        return nil
     }
 
     /// Sends a signed `DisplayControl.Packet` over Swiftail when available for Tailscale hosts,
@@ -233,21 +303,23 @@ public final class SwiftailClientNode: @unchecked Sendable {
         request: DisplayControl.Request,
         macKey: Data
     ) async throws -> DisplayControl.Result {
-        if RemoteHostAddressClassifier.isTailscaleHost(host),
-           currentSnapshot().isReadyForConnections,
-           let active = activeNode()
-        {
-            let frame = try PairingKeyExchange.frame(JSONEncoder().encode(packet))
-            let replyBytes = try await SwiftailSealedFrameClient.send(
-                frame,
-                host: host,
-                port: DisplayControl.port,
-                via: active,
-                connectTimeout: 5,
-                replyTimeout: 8
-            )
-            return try JSONDecoder().decode(DisplayControl.Packet.self, from: replyBytes)
-                .result(for: request, macKey: macKey)
+        if RemoteHostAddressClassifier.isTailscaleHost(host) {
+            if currentSnapshot().state == .starting, activeNode() != nil {
+                _ = await waitUntilReady(timeoutSeconds: 5)
+            }
+            if currentSnapshot().isReadyForConnections, let active = activeNode() {
+                let frame = try PairingKeyExchange.frame(JSONEncoder().encode(packet))
+                let replyBytes = try await SwiftailSealedFrameClient.send(
+                    frame,
+                    host: host,
+                    port: DisplayControl.port,
+                    via: active,
+                    connectTimeout: 5,
+                    replyTimeout: 8
+                )
+                return try JSONDecoder().decode(DisplayControl.Packet.self, from: replyBytes)
+                    .result(for: request, macKey: macKey)
+            }
         }
         return try await packet.send(host: host, request: request, macKey: macKey)
     }

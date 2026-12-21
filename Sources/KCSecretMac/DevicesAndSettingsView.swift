@@ -47,13 +47,22 @@ struct DevicesAndSettingsTab: View {
         Form {
             remoteControlReadinessSection
             Section {
-                Toggle("페어링한 기기에서 주 모니터 해상도 변경 허용", isOn: Binding(
-                    get: { model.displayControlEnabled },
-                    set: { enabled in Task { await model.setDisplayControl(enabled) } }
-                ))
-                .disabled(model.startingDisplayControl)
+                LabeledContent("페어링한 기기의 해상도 변경") {
+                    if model.displayControlEnabled {
+                        Text("받는 중")
+                    } else if model.startingDisplayControl {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("다시 시도") { Task { await model.startDisplayControl() } }
+                    }
+                }
+                if model.portraitDisplayActive {
+                    LabeledContent("세로 모니터 사용 중") {
+                        Button("세로 모니터 끄기") { model.endPortraitDisplay() }
+                    }
+                }
             } footer: {
-                Text("앱을 종료할 때까지 TCP 포트 \(DisplayControl.port)에서 서명된 요청을 받습니다. 변경 후 30초 안에 확인하지 않으면 이전 해상도로 돌아갑니다.")
+                Text("TCP 포트 \(DisplayControl.port)에서 페어링한 기기가 서명한 요청만 받습니다. 변경 후 30초 안에 확인하지 않으면 이전 해상도로 돌아갑니다.")
             }
             cloudKitStatusSection
 

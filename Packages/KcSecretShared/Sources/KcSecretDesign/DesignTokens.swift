@@ -109,31 +109,53 @@ public enum RemoteSudoStatusTone: Sendable {
 
 /// Accessible status pill combining an SF Symbol, text label, and semantic border.
 public struct RemoteSudoStatusPill: View {
+    /// A title and symbol the pill can show.
+    public struct Content: Hashable, Sendable {
+        public let title: String
+        public let systemImage: String
+
+        public init(_ title: String, systemImage: String) {
+            self.title = title
+            self.systemImage = systemImage
+        }
+    }
+
     public let title: String
     public let systemImage: String
     public let tone: RemoteSudoStatusTone
+    /// Other contents this pill switches between. The pill always takes the widest one's size,
+    /// so a state change (for example `확인 전` → `연결 확인 중…` → `연결됨`) never resizes it or rewraps its row.
+    public let reserved: [Content]
 
-    public init(_ title: String, systemImage: String, tone: RemoteSudoStatusTone) {
+    public init(_ title: String, systemImage: String, tone: RemoteSudoStatusTone, reserving reserved: [Content] = []) {
         self.title = title
         self.systemImage = systemImage
         self.tone = tone
+        self.reserved = reserved
     }
 
     public var body: some View {
-        Label(title, systemImage: systemImage)
-            .labelStyle(.titleAndIcon)
-            .font(DesignTokens.Typography.caption2.weight(.semibold))
-            .foregroundStyle(tone.foregroundColor)
-            .padding(.horizontal, DesignTokens.Spacing.sm)
-            .padding(.vertical, DesignTokens.Spacing.xs)
-            .background(
-                DesignTokens.Colors.surfaceElevated,
-                in: RoundedRectangle(cornerRadius: DesignTokens.Radius.pill, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.pill, style: .continuous)
-                    .strokeBorder(tone.borderColor.opacity(0.65), lineWidth: DesignTokens.Border.width)
-            )
+        ZStack {
+            ForEach(reserved, id: \.self) { content in
+                Label(content.title, systemImage: content.systemImage)
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+            Label(title, systemImage: systemImage)
+        }
+        .labelStyle(.titleAndIcon)
+        .font(DesignTokens.Typography.caption2.weight(.semibold))
+        .foregroundStyle(tone.foregroundColor)
+        .padding(.horizontal, DesignTokens.Spacing.sm)
+        .padding(.vertical, DesignTokens.Spacing.xs)
+        .background(
+            DesignTokens.Colors.surfaceElevated,
+            in: RoundedRectangle(cornerRadius: DesignTokens.Radius.pill, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.pill, style: .continuous)
+                .strokeBorder(tone.borderColor.opacity(0.65), lineWidth: DesignTokens.Border.width)
+        )
     }
 }
 

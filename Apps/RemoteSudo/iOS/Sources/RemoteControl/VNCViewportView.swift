@@ -96,8 +96,21 @@ final class VNCInteractiveCanvasView: UIView, UIGestureRecognizerDelegate, UIKey
     override func layoutSubviews() {
         super.layoutSubviews()
         session.renderer.transform.viewSize = bounds.size
+        session.renderer.transform.contentInsets = currentSafeInsets
         session.renderer.transform.clamp()
         updateCursorOverlay()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
+    }
+
+    /// SwiftUI lays this view out under the safe area (`ignoresSafeArea`), so read the window's
+    /// insets: the canvas covers the whole window.
+    private var currentSafeInsets: VNCViewportTransform.Insets {
+        let insets = window?.safeAreaInsets ?? safeAreaInsets
+        return .init(top: insets.top, left: insets.left, bottom: insets.bottom, right: insets.right)
     }
 
     func syncFromSession(speed: Double, momentum: Bool, drag: Bool) {
@@ -212,6 +225,8 @@ final class VNCInteractiveCanvasView: UIView, UIGestureRecognizerDelegate, UIKey
     private var points: [CGPoint] { contacts.map { $0.location(in: self) } }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // Runs in both input modes: Direct Touch recognizers do not delay touch delivery.
+        if session.isConnected { session.noteRemoteTouch() }
         guard session.isConnected, session.inputMode == .trackpad else { return }
         if !isFirstResponder { becomeFirstResponder() }
         stopMomentum()
@@ -301,8 +316,8 @@ final class VNCInteractiveCanvasView: UIView, UIGestureRecognizerDelegate, UIKey
                 transform.fillsView = false
                 transform.zoomScale = zoom
                 transform.panOffset = CGSize(
-                    width: center.x - bounds.midX - (anchor.x - rect.midX) * ratio,
-                    height: center.y - bounds.midY - (anchor.y - rect.midY) * ratio
+                    width: center.x - transform.contentArea.midX - (anchor.x - rect.midX) * ratio,
+                    height: center.y - transform.contentArea.midY - (anchor.y - rect.midY) * ratio
                 )
                 transform.clamp()
                 session.renderer.transform = transform
@@ -440,7 +455,8 @@ final class VNCInteractiveCanvasView: UIView, UIGestureRecognizerDelegate, UIKey
         case .changed:
             let newZoom = min(max(pinchBaseZoom * gesture.scale, VNCViewportTransform.minZoom), VNCViewportTransform.maxZoom)
             let ratio = newZoom / max(pinchBaseZoom, 0.001)
-            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            let area = session.renderer.transform.contentArea
+            let center = CGPoint(x: area.midX, y: area.midY)
             let anchorDeltaX = pinchAnchorPoint.x - center.x
             let anchorDeltaY = pinchAnchorPoint.y - center.y
 

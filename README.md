@@ -23,11 +23,13 @@ Architecture, layers, and wave status: [docs/remote-sudo-architecture.md](docs/r
 
 ### Change the Mac display resolution from an iPhone or iPad
 
-1. Pair the devices in RemoteSudo. On the Mac, open **기기 및 원격 제어** and turn on **페어링한 기기에서 주 모니터 해상도 변경 허용**. This setting lasts until you turn it off or quit the app.
+1. Pair the devices in RemoteSudo. The Mac app accepts display requests from paired devices while it runs. **기기 및 원격 제어** shows whether it is ready.
 2. On the paired device, open **화면 제어 → 화면 크기 → Mac 해상도 변경** and authenticate. Choose a supported mode. A lower, non-HiDPI mode can reduce the number of pixels sent over the network.
 3. Check the actual Mac screen and select **이 해상도 유지** within 30 seconds. Choose **이전 해상도로 복원** or let the timer expire to undo the change. If screen sharing disconnects during the change, wait for the Mac app to restore the original mode and reconnect.
 
-This changes the physical main display. For local zoom, use **전체 보기** or **화면 채우기** instead. The Mac listener uses TCP 49583 while enabled. Requests and replies are signed with paired device keys. Use a trusted network or Tailscale because the display metadata itself is not encrypted.
+**Portrait monitor.** On an iPhone, choose **화면 크기 → 원격 해상도 → 세로 모니터 · 크게** or **· 넓게**. The Mac adds a temporary virtual portrait monitor sized to the iPhone's safe area, and every physical display mirrors it, so Screen Sharing sends only the portrait screen. Select **유지** within 30 seconds. After that, the iPhone renews it every 20 seconds. The Mac removes it when the session closes, when renewals stop for 60 seconds, when you select **세로 모니터 끄기** (on the iPhone, or in **기기 및 원격 제어** on the Mac), or when the app quits. This uses the private `CGVirtualDisplay` API, so a future macOS release can break it.
+
+This changes the physical main display. For local zoom, use **전체 보기** or **화면 채우기** instead. The Mac listener uses TCP 49583 while the app runs. Requests and replies are signed with paired device keys. Use a trusted network or Tailscale because the display metadata itself is not encrypted.
 
 ### Remote commands (`remote-sudo remote …`, also `kc-secret remote …`)
 

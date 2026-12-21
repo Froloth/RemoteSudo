@@ -29,6 +29,10 @@ final class IOSSwiftailManager {
     @ObservationIgnored private var pendingOpenLoginSheet = false
     @ObservationIgnored private var waitingForURLDifferentFrom: URL?
     @ObservationIgnored private var loginWaitTimeoutTask: Task<Void, Never>?
+    @ObservationIgnored private var reconnectTask: Task<Bool, Never>?
+    @ObservationIgnored private var backgroundedAt: Date?
+    @ObservationIgnored private var pathChangedWhileBackgrounded = false
+    @ObservationIgnored var onWillReconnect: (@MainActor () -> Void)?
     @ObservationIgnored var onBecameReady: (@MainActor () -> Void)?
 
     init(deviceID: UUID, defaults: UserDefaults = .standard) {
@@ -44,6 +48,14 @@ final class IOSSwiftailManager {
 
         let client = SwiftailClientNode(stateDirectory: stateDir, hostname: hostname)
         self.clientNode = client
+        client.setNetworkPathChangeObserver { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.backgroundedAt != nil {
+                    self.pathChangedWhileBackgrounded = true
+                }
+            }
+        }
         client.setSnapshotObserver { [weak self] next in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -216,6 +228,69 @@ final class IOSSwiftailManager {
         } else {
             stop()
         }
+    }
+
+    func refreshNetworkPath() {
+        clientNode.refreshNetworkPath()
+    }
+
+    /// Marks the start of a real `.background` transition so foreground resume can detect
+    /// iOS socket suspension or Wi-Fi ↔ Cellular handoffs.
+    func didEnterBackground(now: Date = Date()) {
+        backgroundedAt = now
+        pathChangedWhileBackgrounded = false
+    }
+
+    /// Recovers the in-process node after returning from `.background` to `.active`.
+    /// Long suspensions or interface transitions cleanly restart the node so dead sockets,
+    /// half-open DERP links, and stale Control streams are rebuilt; quick switches refresh the path.
+    func didBecomeActive(now: Date = Date(), restartThresholdSeconds: TimeInterval = 10) {
+        guard let entered = backgroundedAt else { return }
+        backgroundedAt = nil
+        let elapsed = now.timeIntervalSince(entered)
+        let hadPathChange = pathChangedWhileBackgrounded
+        pathChangedWhileBackgrounded = false
+
+        guard isAutoStartEnabled, hasRegisteredIdentity, !isResetting else { return }
+        if isStopped {
+            onWillReconnect?()
+            start()
+            return
+        }
+        if elapsed >= restartThresholdSeconds || hadPathChange {
+            Task { [weak self] in
+                _ = await self?.restartAndWaitUntilReady()
+            }
+        } else {
+            clientNode.refreshNetworkPath()
+        }
+    }
+
+    /// Cleanly restarts the in-process Swiftail node and waits until it is ready for connections.
+    /// Concurrent callers share one in-flight restart task.
+    @discardableResult
+    func restartAndWaitUntilReady(timeoutSeconds: TimeInterval = 8) async -> Bool {
+        if let existing = reconnectTask {
+            return await existing.value
+        }
+        guard !isResetting, isAutoStartEnabled, hasRegisteredIdentity else {
+            return snapshot.isReadyForConnections
+        }
+        onWillReconnect?()
+        let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard let self else { return false }
+            defer { self.reconnectTask = nil }
+            do {
+                try await self.clientNode.restart()
+                self.lastActionNotice = nil
+            } catch {
+                self.lastActionNotice = "내장 Swiftail을 다시 연결하지 못했습니다: \(error.localizedDescription)"
+                return false
+            }
+            return await self.clientNode.waitUntilReady(timeoutSeconds: timeoutSeconds)
+        }
+        reconnectTask = task
+        return await task.value
     }
 
     func resetTailnetLockState() {

@@ -58,22 +58,45 @@ extension View {
         buttonStyle(.bordered)
             .tint(DesignTokens.Colors.accent)
     }
+
+    /// Keeps the view's exact size while busy: the content turns invisible and a spinner sits on top,
+    /// so a button never changes shape or rewraps its row when a request starts or ends.
+    func remoteSudoBusy(_ isBusy: Bool) -> some View {
+        opacity(isBusy ? 0 : 1)
+            .overlay {
+                if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+            .accessibilityValue(isBusy ? Text("진행 중") : Text(""))
+    }
 }
 
 /// Full-width label used inside card buttons so every action keeps a 44pt target.
+///
+/// `isLoading` swaps only the icon for a spinner of the same footprint. Font, height and width stay the same,
+/// so the button keeps its shape across loading states.
 struct RemoteSudoActionLabel: View {
     let title: String
     let systemImage: String
+    let isLoading: Bool
 
-    init(_ title: String, systemImage: String) {
+    init(_ title: String, systemImage: String, isLoading: Bool = false) {
         self.title = title
         self.systemImage = systemImage
+        self.isLoading = isLoading
     }
 
     var body: some View {
-        Label(title, systemImage: systemImage)
-            .font(DesignTokens.Typography.callout.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: IOSLayout.minTapTarget)
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .remoteSudoBusy(isLoading)
+        }
+        .font(DesignTokens.Typography.callout.weight(.semibold))
+        .frame(maxWidth: .infinity, minHeight: IOSLayout.minTapTarget)
     }
 }
 

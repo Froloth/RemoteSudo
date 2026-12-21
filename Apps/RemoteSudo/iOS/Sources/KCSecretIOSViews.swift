@@ -109,37 +109,14 @@ struct LockScreenView: View {
                 .font(DesignTokens.Typography.display.bold())
                 .foregroundStyle(DesignTokens.Colors.textPrimary)
 
-            if let status = model.core.status.current {
-                StatusBannerView(status, onDismiss: model.core.status.dismiss)
-                    .frame(maxWidth: IOSLayout.popoverWidth)
-            }
-
-            if let error = model.unlockError {
-                StatusBannerView(kind: .error, text: error)
-                    .frame(maxWidth: IOSLayout.popoverWidth)
-            }
-
             Button {
                 Task { await model.unlock() }
             } label: {
-                if model.isProcessingPushApproval {
-                    HStack(spacing: DesignTokens.Spacing.sm) {
-                        ProgressView()
-                        Text("푸시 승인 처리 중…")
-                    }
-                    .frame(maxWidth: .infinity, minHeight: IOSLayout.minTapTarget)
-                } else if unlocking {
-                    HStack(spacing: DesignTokens.Spacing.sm) {
-                        ProgressView()
-                        Text("인증 중…")
-                    }
-                    .frame(maxWidth: .infinity, minHeight: IOSLayout.minTapTarget)
-                } else {
-                    RemoteSudoActionLabel(
-                        model.unlockError == nil ? model.biometricUnlockTitle : "다시 시도",
-                        systemImage: model.biometricUnlockSymbol
-                    )
-                }
+                RemoteSudoActionLabel(
+                    unlockButtonTitle(unlocking: unlocking),
+                    systemImage: model.biometricUnlockSymbol,
+                    isLoading: unlocking || model.isProcessingPushApproval
+                )
             }
             .remoteSudoPrimaryAction()
             .controlSize(.large)
@@ -154,10 +131,31 @@ struct LockScreenView: View {
         }
         .padding(DesignTokens.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Banners float above the centered group instead of joining it, so an arriving status or
+        // unlock error never shifts the brand icon, title or unlock button.
+        .overlay(alignment: .top) {
+            VStack(spacing: DesignTokens.Spacing.sm) {
+                if let status = model.core.status.current {
+                    StatusBannerView(status, onDismiss: model.core.status.dismiss)
+                }
+                if let error = model.unlockError {
+                    StatusBannerView(kind: .error, text: error)
+                }
+            }
+            .frame(maxWidth: IOSLayout.popoverWidth)
+            .padding(.horizontal, DesignTokens.Spacing.xl)
+            .padding(.top, DesignTokens.Spacing.md)
+        }
         .remoteSudoCanvas()
         .onAppear {
             model.requestAutoUnlockIfNeeded()
         }
+    }
+
+    private func unlockButtonTitle(unlocking: Bool) -> String {
+        if model.isProcessingPushApproval { return "푸시 승인 처리 중…" }
+        if unlocking { return "인증 중…" }
+        return model.unlockError == nil ? model.biometricUnlockTitle : "다시 시도"
     }
 }
 
@@ -853,6 +851,14 @@ struct ApprovalInboxView: View {
     let model: KCSecretIOSAppModel
     @State private var proxyAuthReason = ""
 
+    /// `마지막 확인` value. Before the first refresh it is a short placeholder of the same one-line shape.
+    private var lastCheckedText: String {
+        if let checkedAt = model.core.inbox.lastRefreshedAt {
+            return checkedAt.formatted(date: .omitted, time: .standard)
+        }
+        return model.core.inbox.isRefreshing ? "확인 중…" : "아직 확인 전"
+    }
+
     @ViewBuilder private func invitationButtons(_ entry: AcceptedInvitations.Entry) -> some View {
         if entry.invitation.opensStudio {
             Button { model.reopenInvitation(entry) } label: {
@@ -916,25 +922,20 @@ struct ApprovalInboxView: View {
                                     Task { _ = await model.refreshApprovals(manual: true) }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(model.core.inbox.isRefreshing)
                             }
-                        } else if model.core.inbox.lastRefreshedAt == nil && model.core.inbox.isRefreshing {
-                            ProgressView("승인 요청을 불러오는 중")
                         } else if model.cloudKitSyncEnabled {
+                            // One empty state from launch on: before the first refresh finishes only the
+                            // `마지막 확인` value changes, so the section never swaps a spinner row for a tall view.
                             ContentUnavailableView {
                                 Label("대기 중인 승인 요청이 없습니다", systemImage: "checkmark.shield")
                             } description: {
-                                if let checkedAt = model.core.inbox.lastRefreshedAt {
-                                    Text("이미 처리되었거나 만료된 요청은 자동으로 정리됩니다.\n마지막 확인: \(checkedAt.formatted(date: .omitted, time: .standard))")
-                                } else {
-                                    Text("Mac이나 다른 기기에서 승인을 요청하면 여기에 표시됩니다.")
-                                }
+                                Text("이미 처리되었거나 만료된 요청은 자동으로 정리됩니다.\n마지막 확인: \(lastCheckedText)")
+                                    .monospacedDigit()
                             } actions: {
                                 Button("지금 다시 확인") {
                                     Task { _ = await model.refreshApprovals(manual: true) }
                                 }
                                 .buttonStyle(.bordered)
-                                .disabled(model.core.inbox.isRefreshing)
                             }
                         }
                     } else {
@@ -952,9 +953,11 @@ struct ApprovalInboxView: View {
                 } header: {
                     HStack(spacing: 6) {
                         Text("대기 요청")
-                        if model.core.inbox.isRefreshing, model.core.inbox.lastRefreshedAt != nil {
-                            ProgressView().controlSize(.mini)
-                        }
+                        // Always laid out; only its opacity follows the 5-second poll.
+                        ProgressView()
+                            .controlSize(.mini)
+                            .opacity(model.core.inbox.isRefreshing ? 1 : 0)
+                            .accessibilityHidden(!model.core.inbox.isRefreshing)
                     }
                 }
             }
@@ -968,12 +971,14 @@ struct ApprovalInboxView: View {
             .refreshable { _ = await model.refreshApprovals(manual: true) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    // Overlapping refreshes are coalesced by the inbox, so the button stays enabled
+                    // instead of dimming every 5 seconds with the background poll.
                     Button {
                         Task { await model.refreshApprovals(manual: true) }
                     } label: {
                         Label("대기 요청 확인", systemImage: "arrow.clockwise")
                     }
-                    .disabled(!model.cloudKitSyncEnabled || model.core.inbox.isRefreshing)
+                    .disabled(!model.cloudKitSyncEnabled)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: model.lock) { Label("잠금", systemImage: "lock.fill") }

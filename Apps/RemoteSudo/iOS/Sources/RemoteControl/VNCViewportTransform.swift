@@ -4,7 +4,14 @@ import simd
 /// Shared geometry transform for aspect-fit scaling, pinch-to-zoom, and pan across
 /// both the Metal vertex shader and touch/trackpad coordinate mapping.
 struct VNCViewportTransform: Equatable, Sendable {
+    struct Insets: Equatable, Sendable {
+        var top: CGFloat = 0, left: CGFloat = 0, bottom: CGFloat = 0, right: CGFloat = 0
+    }
+
     var viewSize: CGSize = .zero
+    /// Safe-area insets: the remote screen fits inside them (Dynamic Island, home indicator),
+    /// while a zoomed screen still pans under them.
+    var contentInsets = Insets()
     var framebufferSize: CGSize = .zero
     var fillsView = false
     var zoomScale: CGFloat = 1.0
@@ -13,13 +20,22 @@ struct VNCViewportTransform: Equatable, Sendable {
     static let minZoom: CGFloat = 1.0
     static let maxZoom: CGFloat = 6.0
 
+    /// The area the remote screen fits into: the view minus `contentInsets`.
+    var contentArea: CGRect {
+        let width = viewSize.width - contentInsets.left - contentInsets.right
+        let height = viewSize.height - contentInsets.top - contentInsets.bottom
+        guard width > 0, height > 0 else { return CGRect(origin: .zero, size: viewSize) }
+        return CGRect(x: contentInsets.left, y: contentInsets.top, width: width, height: height)
+    }
+
     /// The aspect-fitted content size at `zoomScale == 1.0` in view points.
     var baseFittedSize: CGSize {
-        guard viewSize.width > 0, viewSize.height > 0,
+        let area = contentArea.size
+        guard area.width > 0, area.height > 0,
               framebufferSize.width > 0, framebufferSize.height > 0 else {
             return .zero
         }
-        let scale = min(viewSize.width / framebufferSize.width, viewSize.height / framebufferSize.height)
+        let scale = min(area.width / framebufferSize.width, area.height / framebufferSize.height)
         return CGSize(width: framebufferSize.width * scale, height: framebufferSize.height * scale)
     }
 
@@ -29,23 +45,25 @@ struct VNCViewportTransform: Equatable, Sendable {
         guard base.width > 0, base.height > 0 else { return .zero }
         let scaledW = base.width * zoomScale
         let scaledH = base.height * zoomScale
-        let originX = (viewSize.width - scaledW) * 0.5 + panOffset.width
-        let originY = (viewSize.height - scaledH) * 0.5 + panOffset.height
+        let area = contentArea
+        let originX = area.midX - scaledW * 0.5 + panOffset.width
+        let originY = area.midY - scaledH * 0.5 + panOffset.height
         return CGRect(x: originX, y: originY, width: scaledW, height: scaledH)
     }
 
     /// Clamps `zoomScale` and `panOffset` so the framebuffer stays comfortably within view bounds.
     mutating func clamp() {
         let base = baseFittedSize
+        let area = contentArea.size
         if fillsView, base.width > 0, base.height > 0 {
-            zoomScale = max(viewSize.width / base.width, viewSize.height / base.height)
+            zoomScale = max(area.width / base.width, area.height / base.height)
         } else {
             zoomScale = min(max(zoomScale, Self.minZoom), Self.maxZoom)
         }
         let scaledW = base.width * zoomScale
         let scaledH = base.height * zoomScale
-        let maxPanX = max(0, (scaledW - viewSize.width) * 0.5)
-        let maxPanY = max(0, (scaledH - viewSize.height) * 0.5)
+        let maxPanX = max(0, (scaledW - area.width) * 0.5)
+        let maxPanY = max(0, (scaledH - area.height) * 0.5)
         panOffset.width = min(max(panOffset.width, -maxPanX), maxPanX)
         panOffset.height = min(max(panOffset.height, -maxPanY), maxPanY)
     }
@@ -58,9 +76,10 @@ struct VNCViewportTransform: Equatable, Sendable {
 
     mutating func reveal(_ pixel: CGPoint) {
         guard zoomScale > 1, let point = remotePixelToViewPoint(pixel) else { return }
-        let inset = min(viewSize.width, viewSize.height) * 0.05
-        let x = min(max(point.x, inset), viewSize.width - inset)
-        let y = min(max(point.y, inset), viewSize.height - inset)
+        let area = contentArea
+        let inset = min(area.width, area.height) * 0.05
+        let x = min(max(point.x, area.minX + inset), area.maxX - inset)
+        let y = min(max(point.y, area.minY + inset), area.maxY - inset)
         panOffset.width += x - point.x
         panOffset.height += y - point.y
         clamp()

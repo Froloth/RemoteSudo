@@ -290,4 +290,25 @@ struct SwiftailRFBBridgeTests {
         #expect(fhd?.id == 5)
         #expect(fhd?.isHiDPI == false)
     }
+
+    @Test("SwiftailClientNode waitUntilReady returns immediately when stopped and path refresh is safe")
+    func clientNodeWaitAndPathRefreshWhenStopped() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("swiftail-node-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let client = SwiftailClientNode(stateDirectory: dir, hostname: "test-iphone")
+        client.refreshNetworkPath()
+        #expect(client.makeRFBTransportIfAvailable(host: "100.122.132.33", port: 5900) == nil)
+        #expect(client.makeRFBTransportIfAvailable(host: "192.168.1.10", port: 5900) == nil)
+
+        let started = ContinuousClock.now
+        let ready = await client.waitUntilReady(timeoutSeconds: 3)
+        let elapsed = ContinuousClock.now - started
+        #expect(ready == false)
+        #expect(elapsed < .seconds(1))
+
+        let monitor = SwiftailPathMonitor()
+        monitor.refreshNow()
+        monitor.stop()
+    }
 }

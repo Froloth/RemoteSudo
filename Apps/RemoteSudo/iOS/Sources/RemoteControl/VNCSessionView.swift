@@ -10,16 +10,28 @@ struct VNCSessionView: View {
     @State private var session: VNCSessionController
     @State private var username: String
     @State private var password = ""
-    @State private var isToolbarHidden = false
+    @State private var isHUDCollapsed = false
+    @AppStorage("remotesudo.vnc.hudCorner") private var hudCornerRaw = HUDCorner.bottomTrailing.rawValue
+    @State private var hudDragOffset: CGSize = .zero
+    @State private var hudAreaSize: CGSize = .zero
+    @AppStorage("remotesudo.vnc.portraitFitHeight") private var portraitFitHeight = true
+    @State private var isPortrait = false
+    @State private var portraitFitApplied = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var showingResolution = false
     @State private var showsStatistics = false
     @AppStorage("remotesudo.vnc.autoRestoreResolution") private var autoRestoreResolution = true
     @State private var originalDisplayModeID: Int32?
-    @State private var pendingPreview: (token: UUID, label: String)?
+    @State private var pendingPreview: (token: UUID, label: String, isPortrait: Bool)?
+    /// Kept portrait monitor on the Mac; renewed while this view exists, removed when it closes.
+    @State private var portraitToken: UUID?
+    @State private var portraitRenewTask: Task<Void, Never>?
+    @State private var safeAreaSize: CGSize = .zero
     @State private var resolutionNotice: String?
     @State private var resolutionTask: Task<Void, Never>?
     let displayRequest: @MainActor (DisplayControl.Action) async throws -> DisplayControl.Result
+    let onBeforeReconnect: (@MainActor () async -> Void)?
     let onClose: () -> Void
 
     init(
@@ -30,6 +42,7 @@ struct VNCSessionView: View {
         transportFactory: @escaping @Sendable (String, UInt16, TimeInterval) -> any RFBTransport = { host, port, timeout in
             NWConnectionTransport(host: host, port: port, connectTimeoutSeconds: timeout)
         },
+        onBeforeReconnect: (@MainActor () async -> Void)? = nil,
         onClose: @escaping () -> Void
     ) {
         _username = State(initialValue: profile.username)
@@ -42,6 +55,7 @@ struct VNCSessionView: View {
             )
         )
         self.displayRequest = displayRequest
+        self.onBeforeReconnect = onBeforeReconnect
         self.onClose = onClose
     }
 
@@ -56,6 +70,9 @@ struct VNCSessionView: View {
                 VNCViewportView(session: session)
                     .ignoresSafeArea()
                 controls
+                if isHUDCollapsed {
+                    collapsedHUDButton
+                }
                 if session.showDisplayHelp {
                     overlayPanel {
                         Text(session.framesReceived == 0 ? "Mac 화면을 기다리고 있습니다" : "Mac 화면이 계속 검게 보이나요?")
@@ -67,18 +84,35 @@ struct VNCSessionView: View {
                         HStack(spacing: DesignTokens.Spacing.md) {
                             Button("닫기") { session.showDisplayHelp = false }
                             Button("새로고침") { session.requestFullRefresh() }
-                            Button("재연결") { session.connect() }
+                            Button("재연결") { session.connect(beforeDial: onBeforeReconnect) }
                         }
                         .buttonStyle(.bordered)
                     }
                 }
             } else {
                 statusOverlay
+                // Screen Sharing may drop while the Mac display changes: keep the confirm buttons reachable.
+                VStack {
+                    previewBanners
+                    Spacer()
+                }
+                .padding(.top, DesignTokens.Spacing.md)
             }
         }
         .environment(\.colorScheme, .dark)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        // The Mac Dock sits on the bottom edge: the first swipe there stays with the remote screen.
+        .defersSystemGestures(on: .bottom)
+        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
+        .onGeometryChange(for: CGSize.self) { proxy in
+            CGSize(width: proxy.size.width - proxy.safeAreaInsets.leading - proxy.safeAreaInsets.trailing,
+                   height: proxy.size.height - proxy.safeAreaInsets.top - proxy.safeAreaInsets.bottom)
+        } action: { safeAreaSize = $0 }
+        .onChange(of: isPortrait) { applyPortraitFit() }
+        .onChange(of: portraitFitHeight) { applyPortraitFit() }
+        .onChange(of: session.remoteSize) { applyPortraitFit() }
+        .onChange(of: session.remoteTouchCount) { collapseHUDForRemoteTouch() }
         .designMotion(trigger: session.lastClipboardNotice)
         .sheet(isPresented: $showingResolution) {
             MacResolutionSheet(request: displayRequest)
@@ -147,7 +181,54 @@ struct VNCSessionView: View {
 
     private var controls: some View {
         VStack(spacing: DesignTokens.Spacing.sm) {
-            topStatusBar
+            if !isHUDCollapsed {
+                topStatusBar
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            previewBanners
+            if showsStatistics, let debugLine = session.debugTelemetrySummary {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Text(debugLine)
+                        .font(DesignTokens.Typography.caption2Mono)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: DesignTokens.Spacing.xs)
+                    Button("Zlib") {
+                        session.switchEncodingsAndRefresh([.zlib, .copyRect, .raw, .desktopSize])
+                    }
+                    .font(DesignTokens.Typography.caption2Mono)
+                    .buttonStyle(.bordered)
+                    Button("Raw") {
+                        session.switchEncodingsAndRefresh([.raw, .copyRect, .desktopSize])
+                    }
+                    .font(DesignTokens.Typography.caption2Mono)
+                    .buttonStyle(.bordered)
+                    Button("ZRLE") {
+                        session.switchEncodingsAndRefresh([.zrle, .copyRect, .raw, .desktopSize])
+                    }
+                    .font(DesignTokens.Typography.caption2Mono)
+                    .buttonStyle(.bordered)
+                }
+                .padding(.horizontal, DesignTokens.Spacing.md)
+                .padding(.vertical, DesignTokens.Spacing.xs)
+                .background(.ultraThinMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.md, style: .continuous))
+                .padding(.horizontal, DesignTokens.Spacing.lg)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Spacer()
+            if !isHUDCollapsed {
+                VNCModifierBar(session: session) {
+                    session.disconnect()
+                    onClose()
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var previewBanners: some View {
             if let preview = pendingPreview {
                 HStack(spacing: DesignTokens.Spacing.sm) {
                     Image(systemName: "display")
@@ -186,45 +267,6 @@ struct VNCSessionView: View {
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.md, style: .continuous))
                 .padding(.horizontal, DesignTokens.Spacing.lg)
             }
-            if showsStatistics, let debugLine = session.debugTelemetrySummary {
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    Text(debugLine)
-                        .font(DesignTokens.Typography.caption2Mono)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: DesignTokens.Spacing.xs)
-                    Button("Zlib") {
-                        session.switchEncodingsAndRefresh([.zlib, .copyRect, .raw, .desktopSize])
-                    }
-                    .font(DesignTokens.Typography.caption2Mono)
-                    .buttonStyle(.bordered)
-                    Button("Raw") {
-                        session.switchEncodingsAndRefresh([.raw, .copyRect, .desktopSize])
-                    }
-                    .font(DesignTokens.Typography.caption2Mono)
-                    .buttonStyle(.bordered)
-                    Button("ZRLE") {
-                        session.switchEncodingsAndRefresh([.zrle, .copyRect, .raw, .desktopSize])
-                    }
-                    .font(DesignTokens.Typography.caption2Mono)
-                    .buttonStyle(.bordered)
-                }
-                .padding(.horizontal, DesignTokens.Spacing.md)
-                .padding(.vertical, DesignTokens.Spacing.xs)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.md, style: .continuous))
-                .padding(.horizontal, DesignTokens.Spacing.lg)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Spacer()
-            if !isToolbarHidden {
-                VNCModifierBar(session: session) {
-                    session.disconnect()
-                    onClose()
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
     }
 
     private var stateTone: RemoteSudoStatusTone {
@@ -251,16 +293,18 @@ struct VNCSessionView: View {
                 Image(systemName: stateSymbol)
                     .foregroundStyle(stateTone.foregroundColor)
                     .accessibilityHidden(true)
-                Text(session.profile.displayTitle)
-                    .font(DesignTokens.Typography.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Text("·")
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                Text(session.statusLabel)
-                    .font(DesignTokens.Typography.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                    .lineLimit(1)
+                // Two lines so the connection detail keeps its width next to the buttons in portrait.
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(session.profile.displayTitle)
+                        .font(DesignTokens.Typography.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text(session.statusLabel)
+                        .font(DesignTokens.Typography.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             .padding(.horizontal, DesignTokens.Spacing.md)
             .padding(.vertical, DesignTokens.Spacing.sm)
@@ -288,6 +332,7 @@ struct VNCSessionView: View {
                     Button("화면 채우기", systemImage: "arrow.up.left.and.arrow.down.right") {
                         session.renderer.transform.fill()
                     }
+                    Toggle("세로 모드에서 높이 맞춤", isOn: $portraitFitHeight)
                     Toggle("전송 통계", isOn: $showsStatistics)
                     Divider()
                     Picker(
@@ -312,6 +357,19 @@ struct VNCSessionView: View {
                         if originalDisplayModeID != nil {
                             Button("원래 해상도로 복원", systemImage: "arrow.uturn.backward") {
                                 restoreOriginalResolution()
+                            }
+                        }
+                        Divider()
+                        if portraitToken != nil {
+                            Button("세로 모니터 끄기", systemImage: "rectangle.portrait.slash") { endPortrait() }
+                        } else {
+                            ForEach(PortraitPreset.allCases, id: \.self) { preset in
+                                let size = portraitSize(preset)
+                                Button(size.map { "세로 모니터 · \(preset.title) (\($0.width)×\($0.height))" } ?? "세로 모니터 · \(preset.title)",
+                                       systemImage: "rectangle.portrait") {
+                                    applyPortrait(preset)
+                                }
+                                .disabled(size == nil)
                             }
                         }
                         Divider()
@@ -341,14 +399,9 @@ struct VNCSessionView: View {
             }
 
             Button {
-                withAnimation(DesignTokens.Motion.standard(reduceMotion: reduceMotion)) {
-                    isToolbarHidden.toggle()
-                }
+                setHUDCollapsed(true)
             } label: {
-                Label(
-                    isToolbarHidden ? "HUD 보기" : "HUD 숨기기",
-                    systemImage: isToolbarHidden ? "chevron.up.circle.fill" : "chevron.down.circle.fill"
-                )
+                Label("제어 막대 접기", systemImage: "chevron.down.circle.fill")
                 .labelStyle(.iconOnly)
                 .font(DesignTokens.Typography.title)
                 .frame(minWidth: IOSLayout.minTapTarget, minHeight: IOSLayout.minTapTarget)
@@ -359,6 +412,80 @@ struct VNCSessionView: View {
         }
         .padding(.horizontal, DesignTokens.Spacing.lg)
         .padding(.top, DesignTokens.Spacing.md)
+    }
+
+    private var hudCorner: HUDCorner {
+        HUDCorner(rawValue: hudCornerRaw) ?? .bottomTrailing
+    }
+
+    private static let hudSpace = "vncHUD"
+
+    /// Collapsed HUD: one round button the user can drag to any corner, away from the Dock or menu bar.
+    private var collapsedHUDButton: some View {
+        Button {
+            setHUDCollapsed(false)
+        } label: {
+            Label("제어 막대 보기", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+                .font(DesignTokens.Typography.headline)
+                .foregroundStyle(DesignTokens.Colors.textPrimary)
+                .frame(width: IOSLayout.minTapTarget, height: IOSLayout.minTapTarget)
+                .background(.ultraThinMaterial)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(DesignTokens.Colors.border, lineWidth: IOSLayout.cardBorderWidth))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("끌어서 다른 모서리로 옮길 수 있습니다.")
+        .offset(hudDragOffset)
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .named(Self.hudSpace))
+                .onChanged { hudDragOffset = $0.translation }
+                .onEnded { value in
+                    withAnimation(DesignTokens.Motion.standard(reduceMotion: reduceMotion)) {
+                        hudCornerRaw = HUDCorner.nearest(to: value.location, in: hudAreaSize).rawValue
+                        hudDragOffset = .zero
+                    }
+                }
+        )
+        .padding(DesignTokens.Spacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: hudCorner.alignment)
+        .coordinateSpace(.named(Self.hudSpace))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { hudAreaSize = $0 }
+        .transition(.opacity.combined(with: .scale))
+    }
+
+    private func setHUDCollapsed(_ collapsed: Bool) {
+        guard isHUDCollapsed != collapsed else { return }
+        withAnimation(DesignTokens.Motion.standard(reduceMotion: reduceMotion)) {
+            isHUDCollapsed = collapsed
+        }
+    }
+
+    /// Touching the remote screen collapses the HUD at once, unless the bar is still in use:
+    /// a held modifier, the software keyboard, or VoiceOver (which needs stable targets).
+    private func collapseHUDForRemoteTouch() {
+        guard session.stickyModifiers.isEmpty,
+              !session.isSoftwareKeyboardVisible,
+              !voiceOverEnabled else { return }
+        setHUDCollapsed(true)
+    }
+
+    /// In portrait, a landscape Mac screen fitted to the width is a thin strip. Fill the height
+    /// instead; Trackpad mode already pans to keep the pointer in view. Undone on rotating back.
+    private func applyPortraitFit() {
+        let remote = session.remoteSize
+        guard remote.width > 0, remote.height > 0 else {
+            portraitFitApplied = false
+            return
+        }
+        if isPortrait, portraitFitHeight, remote.width > remote.height {
+            guard !portraitFitApplied else { return }
+            session.renderer.transform.fill()
+            portraitFitApplied = true
+        } else if portraitFitApplied {
+            if session.renderer.transform.fillsView { session.resetZoom() }
+            portraitFitApplied = false
+        }
     }
 
     @ViewBuilder
@@ -421,7 +548,7 @@ struct VNCSessionView: View {
             }
             .buttonStyle(.bordered)
             Button("재연결") {
-                session.connect()
+                session.connect(beforeDial: onBeforeReconnect)
             }
             .buttonStyle(.borderedProminent)
             .tint(DesignTokens.Colors.accent)
@@ -466,7 +593,7 @@ struct VNCSessionView: View {
                 switch previewReply {
                 case let .previewing(previewToken):
                     resolutionNotice = nil
-                    pendingPreview = (token: previewToken, label: "\(target.pixelWidth)×\(target.pixelHeight)")
+                    pendingPreview = (token: previewToken, label: "\(target.pixelWidth)×\(target.pixelHeight)", isPortrait: false)
                 case let .failed(message):
                     resolutionNotice = message
                 default:
@@ -476,7 +603,88 @@ struct VNCSessionView: View {
                 resolutionNotice = "Mac과 이 기기의 페어링을 확인하세요."
             } catch {
                 guard !Task.isCancelled else { return }
-                resolutionNotice = "Mac의 ‘기기 및 원격 제어’에서 해상도 변경 허용을 켜세요."
+                resolutionNotice = "Mac에 연결하지 못했습니다. Mac에서 RemoteSudo가 실행 중인지 확인하세요."
+            }
+        }
+    }
+
+    private func portraitSize(_ preset: PortraitPreset) -> (width: Int, height: Int)? {
+        DisplayControl.Portrait.size(
+            fitting: (width: Double(safeAreaSize.width), height: Double(safeAreaSize.height)),
+            scale: preset.scale
+        )
+    }
+
+    /// Adds a virtual portrait monitor on the Mac sized to this device's safe area. The physical
+    /// displays mirror it, so Screen Sharing sends only the portrait screen.
+    private func applyPortrait(_ preset: PortraitPreset) {
+        guard let size = portraitSize(preset) else { return }
+        resolutionTask?.cancel()
+        resolutionNotice = "Mac에 세로 모니터를 만드는 중…"
+        resolutionTask = Task {
+            do {
+                let listReply = try await displayRequest(.list)
+                guard !Task.isCancelled else { return }
+                guard case let .modes(token, _, _) = listReply else {
+                    if case let .failed(message) = listReply {
+                        resolutionNotice = message
+                    } else {
+                        resolutionNotice = "Mac 화면 정보를 가져오지 못했습니다."
+                    }
+                    return
+                }
+                let reply = try await displayRequest(.portrait(token: token, width: size.width, height: size.height))
+                guard !Task.isCancelled else { return }
+                switch reply {
+                case let .previewing(ticket):
+                    resolutionNotice = nil
+                    pendingPreview = (token: ticket, label: "세로 모니터 \(size.width)×\(size.height)", isPortrait: true)
+                case let .failed(message):
+                    resolutionNotice = message
+                default:
+                    resolutionNotice = nil
+                }
+            } catch DisplayControl.Failure.untrusted {
+                resolutionNotice = "Mac과 이 기기의 페어링을 확인하세요."
+            } catch {
+                guard !Task.isCancelled else { return }
+                resolutionNotice = "Mac에 연결하지 못했습니다. Mac에서 RemoteSudo가 실행 중인지 확인하세요."
+            }
+        }
+    }
+
+    private func startPortraitRenewal(_ token: UUID) {
+        portraitToken = token
+        portraitRenewTask?.cancel()
+        let request = displayRequest
+        portraitRenewTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(DisplayControl.Portrait.renewInterval))
+                guard !Task.isCancelled else { return }
+                // A network error is retried on the next tick; only a refusal ends it here.
+                if case .some(.failed) = try? await request(.renew(token: token)) {
+                    guard portraitToken == token else { return }
+                    portraitToken = nil
+                    resolutionNotice = "Mac에서 세로 모니터가 꺼졌습니다."
+                    return
+                }
+            }
+        }
+    }
+
+    private func endPortrait() {
+        guard let token = portraitToken else { return }
+        portraitToken = nil
+        portraitRenewTask?.cancel()
+        resolutionTask?.cancel()
+        resolutionNotice = "세로 모니터를 끄는 중…"
+        resolutionTask = Task {
+            let reply = try? await displayRequest(.restore(token: token))
+            guard !Task.isCancelled else { return }
+            if case let .some(.failed(message)) = reply {
+                resolutionNotice = message
+            } else {
+                resolutionNotice = reply == nil ? "세로 모니터를 끄지 못했습니다. 잠시 뒤 Mac이 자동으로 끕니다." : "세로 모니터를 껐습니다."
             }
         }
     }
@@ -491,6 +699,13 @@ struct VNCSessionView: View {
                 guard !Task.isCancelled else { return }
                 if case let .failed(message) = reply {
                     resolutionNotice = message
+                } else if preview.isPortrait {
+                    if keep {
+                        resolutionNotice = nil
+                        startPortraitRenewal(preview.token)
+                    } else {
+                        resolutionNotice = "세로 모니터를 껐습니다."
+                    }
                 } else if !keep {
                     originalDisplayModeID = nil
                     resolutionNotice = "이전 해상도로 복원했습니다."
@@ -540,11 +755,18 @@ struct VNCSessionView: View {
     private func restoreResolutionOnExitIfNeeded() {
         let previewToken = pendingPreview?.token
         let originalID = autoRestoreResolution ? originalDisplayModeID : nil
+        // The portrait monitor always ends with the session; the Mac also drops it when renewals stop.
+        let portrait = portraitToken
+        portraitToken = nil
+        portraitRenewTask?.cancel()
         pendingPreview = nil
         originalDisplayModeID = nil
-        guard previewToken != nil || originalID != nil else { return }
+        guard previewToken != nil || originalID != nil || portrait != nil else { return }
         let request = displayRequest
         Task { @MainActor in
+            if let portrait {
+                _ = try? await request(.restore(token: portrait))
+            }
             if let previewToken {
                 _ = try? await request(.restore(token: previewToken))
                 return
@@ -555,6 +777,49 @@ struct VNCSessionView: View {
                   case let .previewing(nextToken) = try? await request(.preview(token: token, mode: originalID))
             else { return }
             _ = try? await request(.keep(token: nextToken))
+        }
+    }
+}
+
+private enum PortraitPreset: CaseIterable {
+    case large, wide
+
+    var title: String {
+        switch self {
+        case .large: return "크게"
+        case .wide: return "넓게"
+        }
+    }
+
+    /// Mac pixels per iPhone point: lower shows larger text, higher fits more on the screen.
+    var scale: Double {
+        switch self {
+        case .large: return 2.0
+        case .wide: return 2.5
+        }
+    }
+}
+
+private enum HUDCorner: String {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var alignment: Alignment {
+        switch self {
+        case .topLeading: return .topLeading
+        case .topTrailing: return .topTrailing
+        case .bottomLeading: return .bottomLeading
+        case .bottomTrailing: return .bottomTrailing
+        }
+    }
+
+    static func nearest(to point: CGPoint, in size: CGSize) -> HUDCorner {
+        let leading = point.x < size.width / 2
+        let top = point.y < size.height / 2
+        switch (top, leading) {
+        case (true, true): return .topLeading
+        case (true, false): return .topTrailing
+        case (false, true): return .bottomLeading
+        case (false, false): return .bottomTrailing
         }
     }
 }
@@ -629,7 +894,7 @@ private struct MacResolutionSheet: View {
                 result = .failed("Mac과 이 기기의 페어링을 확인하고 기기 목록을 동기화하세요.")
             } catch {
                 guard !Task.isCancelled else { return }
-                result = .failed("Mac의 기기 및 원격 제어에서 해상도 변경을 허용한 뒤 다시 확인하세요.")
+                result = .failed("Mac에 연결하지 못했습니다. Mac에서 RemoteSudo가 실행 중인지 확인한 뒤 다시 확인하세요.")
             }
         }
     }

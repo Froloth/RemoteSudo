@@ -81,6 +81,82 @@ struct DisplayControlTests {
             if case .previewing = send(.preview(token: token, mode: 2)) { Issue.record("Replayed preview") }
         }
     }
+
+    @MainActor
+    final class FakeMonitor: PortraitMonitor {
+        var isOnline = true
+        var mirrored = false
+        var ended = false
+        func mirror() -> Bool { mirrored = true; return true }
+        func end() { ended = true }
+    }
+
+    @MainActor
+    @Test("Portrait monitor needs a list token, reverts unless kept, and lasts only while renewed")
+    func portrait() async throws {
+        let mode = Control.Mode(id: 1, width: 1920, height: 1080, pixelWidth: 1920, pixelHeight: 1080, hz: 60)
+        var monitors: [FakeMonitor] = []
+        var changes: [Bool] = []
+        let display = MacDisplayControl(
+            timeout: .milliseconds(80), leaseTimeout: .milliseconds(160),
+            read: { .init(id: 8, current: mode, options: [mode]) }, apply: { _, _ in true },
+            makePortrait: { _, _ in let monitor = FakeMonitor(); monitors.append(monitor); return monitor }
+        )
+        display.onPortraitChange = { changes.append($0) }
+        func send(_ action: Control.Action, from device: UUID? = nil) -> Control.Result {
+            display.handle(.init(mac: mac, device: device ?? phone, action: action))
+        }
+        func start() throws -> UUID {
+            guard case let .modes(token, _, _) = send(.list) else { throw Control.Failure.stale }
+            guard case .failed = send(.portrait(token: token, width: 1200, height: 800)),
+                  case .failed = send(.portrait(token: token, width: 800, height: 1600), from: UUID()),
+                  case let .previewing(ticket) = send(.portrait(token: token, width: 800, height: 1600))
+            else { throw Control.Failure.stale }
+            if case .previewing = send(.portrait(token: token, width: 800, height: 1600)) { Issue.record("Replayed token") }
+            return ticket
+        }
+
+        // Not kept: removed after the confirmation timeout.
+        _ = try start()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(monitors.last?.mirrored == true)
+        guard case .failed = send(.list) else { Issue.record("List allowed during portrait"); return }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(monitors.last?.ended == true)
+        #expect(!display.isPortraitActive)
+
+        // Kept and renewed: stays past the lease; only the owner can renew or end it.
+        let kept = try start()
+        guard case .failed = send(.renew(token: kept)) else { Issue.record("Renewed before keep"); return }
+        guard case .failed = send(.keep(token: kept), from: UUID()) else { Issue.record("Kept by another device"); return }
+        guard case .done = send(.keep(token: kept)) else { Issue.record("Keep failed"); return }
+        for _ in 0..<3 {
+            try await Task.sleep(for: .milliseconds(100))
+            guard case .done = send(.renew(token: kept)) else { Issue.record("Renew failed"); return }
+        }
+        #expect(display.isPortraitActive)
+        // Renewals stop: the lease expires.
+        try await Task.sleep(for: .milliseconds(260))
+        #expect(!display.isPortraitActive)
+        #expect(monitors.last?.ended == true)
+
+        // Restore and stop both remove it.
+        let restored = try start()
+        guard case .done = send(.restore(token: restored)) else { Issue.record("Restore failed"); return }
+        #expect(monitors.last?.ended == true)
+        _ = try start()
+        display.stop()
+        #expect(monitors.last?.ended == true)
+        #expect(changes == [true, false, true, false, true, false, true, false])
+    }
+
+    @Test("Portrait size follows the safe area in either orientation and stays within limits")
+    func portraitSize() {
+        let size = Control.Portrait.size(fitting: (width: 778, height: 402), scale: 2)
+        #expect(size?.width == 804 && size?.height == 1556)
+        #expect(Control.Portrait.size(fitting: (width: 100, height: 200), scale: 1) == nil)
+        #expect(!Control.Portrait.isValid(width: 1600, height: 900))
+    }
 }
 
 #if os(macOS)

@@ -28,7 +28,9 @@ struct SwiftailStatusBannerView: View {
 
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack(spacing: DesignTokens.Spacing.sm) {
-                RemoteSudoStatusPill(sw.statusTitle, systemImage: icon, tone: tone)
+                RemoteSudoStatusPill(sw.statusTitle, systemImage: icon, tone: tone, reserving: Self.launchCyclePillContents)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 if let address = snap.addresses.first ?? snap.fqdn {
                     Text(address)
                         .font(DesignTokens.Typography.caption2Mono)
@@ -37,50 +39,8 @@ struct SwiftailStatusBannerView: View {
                         .truncationMode(.middle)
                 }
                 Spacer(minLength: DesignTokens.Spacing.sm)
-                if snap.state == .needsLogin {
-                    Button {
-                        sw.beginLogin(forceRefresh: true)
-                    } label: {
-                        if sw.isWaitingForFreshLoginURL {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("재로그인", systemImage: "safari")
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                } else if snap.tailnetLockSigningCommand != nil {
-                    Button {
-                        sw.copySigningCommand()
-                    } label: {
-                        Label("서명 복사", systemImage: "doc.on.doc")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                } else if snap.tailnetLockIssue != nil {
-                    Button("잠금 초기화") { sw.resetTailnetLockState() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                } else if snap.state == .failed || snap.state == .needsMachineAuth {
-                    Button("초기화 후 재로그인") { sw.resetAndLogin() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                } else if sw.isStopped && !sw.hasRegisteredIdentity {
-                    Button {
-                        sw.beginLogin()
-                    } label: {
-                        Label("Swiftail 로그인", systemImage: "safari")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                } else if snap.state == .starting || sw.isResetting {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button(sw.isStopped ? "연결" : "중지") { sw.toggle() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-
+                primaryAction
+                    .fixedSize()
                 Menu {
                     Button {
                         sw.beginLogin(forceRefresh: true)
@@ -162,6 +122,67 @@ struct SwiftailStatusBannerView: View {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
                 .strokeBorder(tone.borderColor, lineWidth: DesignTokens.Border.width)
         )
+    }
+
+    /// Pill contents the banner passes through on every launch (`꺼짐` → `연결 중` → `연결됨`).
+    /// The pill reserves the widest so the header row keeps its layout while Swiftail starts.
+    private static let launchCyclePillContents: [RemoteSudoStatusPill.Content] = [
+        .init("Swiftail 꺼짐", systemImage: "network"),
+        .init("Swiftail 연결 중…", systemImage: "network"),
+        .init("내장 Swiftail 연결됨", systemImage: "bolt.shield.fill"),
+    ]
+
+    /// The header's state-dependent action. While a request is in flight the button stays in place with
+    /// its label hidden under a spinner, so the row never swaps a button for a bare spinner.
+    @ViewBuilder
+    private var primaryAction: some View {
+        let snap = sw.snapshot
+        if snap.state == .needsLogin {
+            Button {
+                sw.beginLogin(forceRefresh: true)
+            } label: {
+                Label("재로그인", systemImage: "safari")
+                    .remoteSudoBusy(sw.isWaitingForFreshLoginURL)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(sw.isWaitingForFreshLoginURL)
+        } else if snap.tailnetLockSigningCommand != nil {
+            Button {
+                sw.copySigningCommand()
+            } label: {
+                Label("서명 복사", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        } else if snap.tailnetLockIssue != nil {
+            Button("잠금 초기화") { sw.resetTailnetLockState() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        } else if snap.state == .failed || snap.state == .needsMachineAuth {
+            Button("초기화 후 재로그인") { sw.resetAndLogin() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        } else if sw.isStopped && !sw.hasRegisteredIdentity {
+            Button {
+                sw.beginLogin()
+            } label: {
+                Label("Swiftail 로그인", systemImage: "safari")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        } else {
+            let isBusy = snap.state == .starting || sw.isResetting
+            Button {
+                sw.toggle()
+            } label: {
+                Text(sw.isStopped ? "연결" : "중지")
+                    .remoteSudoBusy(isBusy)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(isBusy)
+        }
     }
 }
 
@@ -259,13 +280,20 @@ struct MacHubView: View {
                 MacShareSheet(session: session)
             }
             .fullScreenCover(item: $activeSessionProfile) { profile in
+                let swiftail = model.swiftail
                 VNCSessionView(
                     profile: profile,
                     displayRequest: { try await model.displayRequest($0, profile: profile) },
                     passwordProvider: { try await hosts.resolvePassword(for: $0) },
                     onConnected: { hosts.markConnected($0) },
                     transportFactory: { host, port, timeout in
-                        model.swiftail.makeTransport(host: host, port: port, connectTimeoutSeconds: timeout)
+                        swiftail.makeTransport(host: host, port: port, connectTimeoutSeconds: timeout)
+                    },
+                    onBeforeReconnect: {
+                        guard profile.isTailscaleHost,
+                              swiftail.isAutoStartEnabled,
+                              swiftail.hasRegisteredIdentity else { return }
+                        _ = await swiftail.restartAndWaitUntilReady()
                     },
                     onClose: { activeSessionProfile = nil }
                 )
@@ -422,6 +450,7 @@ struct MacHubView: View {
             unlock: { unlock(entry) },
             probe: {
                 if let profile = entry.profile {
+                    model.swiftail.refreshNetworkPath()
                     hosts.startProbe(profile)
                 } else {
                     editDraft(for: entry)
@@ -669,7 +698,12 @@ struct MacCardView: View {
 
     @ViewBuilder
     private var pillContent: some View {
-        RemoteSudoStatusPill(status.pillTitle, systemImage: status.pillSymbol, tone: status.tone)
+        RemoteSudoStatusPill(
+            status.pillTitle,
+            systemImage: status.pillSymbol,
+            tone: status.tone,
+            reserving: MacConnectionStatus.probeCyclePillContents
+        )
         if let profile {
             if profile.isTailscaleHost {
                 RemoteSudoStatusPill("Tailscale", systemImage: "network.badge.shield.half.filled", tone: .success)
@@ -681,26 +715,28 @@ struct MacCardView: View {
         }
     }
 
-    @ViewBuilder
+    /// One caption line in every state so the card keeps its height while the launch probe runs.
+    /// The status pill above already shows progress, so this line never swaps in a spinner.
     private var probeLine: some View {
+        Text(probeLineText)
+            .font(DesignTokens.Typography.captionMono)
+            .foregroundStyle(DesignTokens.Colors.textSecondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var probeLineText: String {
         switch status {
         case .probing:
-            HStack(spacing: DesignTokens.Spacing.sm) {
-                ProgressView().controlSize(.small)
-                Text("RFB 핸드셰이크 진행 중…")
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-            }
+            return "RFB 핸드셰이크 진행 중…"
         case .reachable(let result?):
-            Text(RemoteProbeSummary.line(for: result))
-                .font(DesignTokens.Typography.captionMono)
-                .foregroundStyle(DesignTokens.Colors.textSecondary)
+            return RemoteProbeSummary.line(for: result)
         default:
             if let banner = profile?.lastProbeBanner {
-                Text("최근 확인 · \(banner) · \(RemoteSecurityTypeName.ardSummary(profile?.lastProbeSecurityTypes ?? []))")
-                    .font(DesignTokens.Typography.captionMono)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                return "최근 확인 · \(banner) · \(RemoteSecurityTypeName.ardSummary(profile?.lastProbeSecurityTypes ?? []))"
             }
+            return "연결 확인 기록 없음"
         }
     }
 
@@ -859,15 +895,11 @@ private struct MacEmptyStateCard: View {
                 .remoteSudoPrimaryAction()
             } else {
                 Button(action: onSync) {
-                    if isSyncing {
-                        HStack(spacing: DesignTokens.Spacing.sm) {
-                            ProgressView()
-                            Text("동기화 중…")
-                        }
-                        .frame(maxWidth: .infinity, minHeight: IOSLayout.minTapTarget)
-                    } else {
-                        RemoteSudoActionLabel("iCloud 자동 연결", systemImage: "icloud")
-                    }
+                    RemoteSudoActionLabel(
+                        isSyncing ? "동기화 중…" : "iCloud 자동 연결",
+                        systemImage: "icloud",
+                        isLoading: isSyncing
+                    )
                 }
                 .remoteSudoPrimaryAction()
                 .disabled(isSyncing)
@@ -1042,31 +1074,101 @@ private struct MacDetailView: View {
         .remoteSudoCanvas()
     }
 
+    /// Same three rows and the same trailing button in every probe state, so the card keeps its height
+    /// and shape while the launch probe runs. Rows fall back to the last saved probe while a new one runs.
     private func probeCard(_ profile: RemoteHostProfile) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+        let state = hosts.probeStates[profile.id]
+        let isRunning = state == .running
+        let rows = ProbeRows(state: state, profile: profile)
+        return VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             RemoteSudoSectionHeader(title: "실시간 연결 확인", trailing: profile.endpointSummary)
-            switch hosts.probeStates[profile.id] {
-            case .running:
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    ProgressView()
-                    Text("RFB 핸드셰이크 진행 중…")
-                        .font(DesignTokens.Typography.callout)
-                    Spacer()
-                    Button("취소", action: actions.cancelProbe).remoteSudoSecondaryAction()
+            HStack(alignment: .top, spacing: DesignTokens.Spacing.md) {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                    Label {
+                        Text(rows.summary)
+                            .font(DesignTokens.Typography.captionMono)
+                            .foregroundStyle(rows.summaryColor)
+                    } icon: {
+                        Image(systemName: rows.summarySymbol)
+                            .foregroundStyle(rows.summaryColor)
+                            .remoteSudoBusy(isRunning)
+                    }
+                    Text("제공 인증: \(rows.securityTypes)")
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Label(rows.ard, systemImage: rows.ardSymbol)
+                        .foregroundStyle(rows.ardColor)
+                    if rows.allowsUnauthenticated {
+                        Label("인증 없는 연결을 허용하는 Mac입니다", systemImage: "shield.slash")
+                            .foregroundStyle(DesignTokens.Colors.danger)
+                    }
                 }
-            case .succeeded(let result):
-                RemoteProbeResultView(result: result)
-            case .failed(let failure):
-                Label(failure.message, systemImage: "xmark.octagon.fill")
-                    .font(DesignTokens.Typography.callout)
-                    .foregroundStyle(DesignTokens.Colors.danger)
-            case nil:
-                Text("아직 확인하지 않았습니다.")
-                    .font(DesignTokens.Typography.callout)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .font(DesignTokens.Typography.caption)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: isRunning ? actions.cancelProbe : actions.probe) {
+                    // Sized for the longer title so `취소` ↔ `다시 확인` keeps the button shape.
+                    ZStack {
+                        Text("다시 확인").hidden()
+                        Text(isRunning ? "취소" : "다시 확인")
+                    }
+                }
+                .remoteSudoSecondaryAction()
+                .fixedSize()
             }
         }
         .remoteSudoCard()
+    }
+
+    /// Display values for `probeCard`, one per row.
+    private struct ProbeRows {
+        let summary: String
+        let summarySymbol: String
+        let summaryColor: Color
+        let securityTypes: String
+        let ard: String
+        let ardSymbol: String
+        let ardColor: Color
+        let allowsUnauthenticated: Bool
+
+        init(state: RemoteProbeState?, profile: RemoteHostProfile) {
+            var types = profile.lastProbeSecurityTypes
+            var unauthenticated = false
+            switch state {
+            case .running:
+                summary = "RFB 핸드셰이크 진행 중…"
+                summarySymbol = "arrow.triangle.2.circlepath"
+                summaryColor = DesignTokens.Colors.textSecondary
+            case .succeeded(let result):
+                summary = RemoteProbeSummary.line(for: result)
+                summarySymbol = "checkmark.circle.fill"
+                summaryColor = DesignTokens.Colors.success
+                types = result.offeredSecurityTypes
+                unauthenticated = result.allowsUnauthenticated
+            case .failed(let failure):
+                summary = failure.message
+                summarySymbol = "xmark.octagon.fill"
+                summaryColor = DesignTokens.Colors.danger
+            case nil:
+                summary = "아직 확인하지 않았습니다."
+                summarySymbol = "questionmark.circle"
+                summaryColor = DesignTokens.Colors.textSecondary
+            }
+            allowsUnauthenticated = unauthenticated
+            if let types {
+                securityTypes = RemoteSecurityTypeName.list(types)
+                let ardOK = types.contains(RFBSecurityType.appleDH.rawValue)
+                ard = ardOK ? "Apple ARD (유형 30) 사용 가능" : "Apple ARD를 제공하지 않음"
+                ardSymbol = ardOK ? "lock.shield.fill" : "exclamationmark.shield.fill"
+                ardColor = ardOK ? DesignTokens.Colors.success : DesignTokens.Colors.warning
+            } else {
+                securityTypes = "확인 전"
+                ard = "Apple ARD 확인 전"
+                ardSymbol = "shield"
+                ardColor = DesignTokens.Colors.textSecondary
+            }
+        }
     }
 
     private func credentialCard(_ profile: RemoteHostProfile) -> some View {

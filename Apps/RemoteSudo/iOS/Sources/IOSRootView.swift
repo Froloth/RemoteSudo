@@ -205,7 +205,9 @@ private struct IOSSplitShell: View {
         HStack(spacing: DesignTokens.Spacing.sm) {
             switch model.core.sync.phase {
             case .syncing:
-                ProgressView().controlSize(.small)
+                // Same footprint as the iCloud symbols in the other states, so the text never shifts.
+                Image(systemName: "checkmark.icloud")
+                    .remoteSudoBusy(true)
                 Text("동기화 중…")
             case .failed:
                 Image(systemName: "exclamationmark.icloud")

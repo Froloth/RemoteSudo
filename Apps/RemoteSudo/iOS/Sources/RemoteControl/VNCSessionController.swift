@@ -137,6 +137,12 @@ final class VNCSessionController {
     /// Virtual cursor position in remote framebuffer pixels (used in Trackpad Mode).
     var cursorPosition: CGPoint = .zero
     var isSoftwareKeyboardVisible: Bool = false
+    /// Bumps on every touch that reaches the remote screen so the HUD can get out of the way.
+    private(set) var remoteTouchCount = 0
+
+    func noteRemoteTouch() {
+        remoteTouchCount &+= 1
+    }
 
     private(set) var needsLogin = false
     private(set) var loginNotice: String?
@@ -210,7 +216,11 @@ final class VNCSessionController {
         }
     }
 
-    func connect(username: String? = nil, password suppliedPassword: String? = nil) {
+    func connect(
+        username: String? = nil,
+        password suppliedPassword: String? = nil,
+        beforeDial: (@MainActor () async -> Void)? = nil
+    ) {
         disconnect()
 
         // Fail closed before any socket is opened when the host policy demands a Tailscale peer.
@@ -222,11 +232,19 @@ final class VNCSessionController {
         connectionState = .connecting
         var profile = self.profile
         if let username { profile.username = username.trimmingCharacters(in: .whitespacesAndNewlines) }
-        if profile.authKind.requiresUsername && profile.username.isEmpty {
+        if beforeDial == nil, profile.authKind.requiresUsername && profile.username.isEmpty {
             needsLogin = true
             return
         }
         eventTask = Task { [weak self] in
+            if let beforeDial {
+                await beforeDial()
+                guard !Task.isCancelled, let self else { return }
+                if profile.authKind.requiresUsername && profile.username.isEmpty {
+                    self.needsLogin = true
+                    return
+                }
+            }
             let password: String
             do {
                 if let suppliedPassword {

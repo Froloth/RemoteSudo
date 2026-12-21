@@ -99,6 +99,7 @@ public final class SwiftailTransportProvider: TransportProvider, @unchecked Send
     public let pairingDirectory: URL
 
     private let lock = NSLock()
+    private let pathMonitor = SwiftailPathMonitor()
     private var snapshot = SwiftailNodeSnapshot()
     private var node: TailnetNode?
     private var runTask: Task<Void, Never>?
@@ -180,6 +181,7 @@ public final class SwiftailTransportProvider: TransportProvider, @unchecked Send
     }
 
     public func stopAndWait() async {
+        pathMonitor.stop()
         let (rTask, eTask, fTask, rfb, display): (Task<Void, Never>?, Task<Void, Never>?, Task<Void, Never>?, SwiftailTCPForwarder?, SwiftailTCPForwarder?) = lock.withLock {
             let result = (runTask, eventTask, forwarderTask, rfbForwarder, displayForwarder)
             runTask = nil
@@ -242,6 +244,7 @@ public final class SwiftailTransportProvider: TransportProvider, @unchecked Send
             authKey: authKey
         )
         let createdNode = try TailnetNode(configuration: nodeConfig, device: .inProcess)
+        pathMonitor.start(forwardingTo: createdNode)
 
         let rfb = SwiftailTCPForwarder(
             node: createdNode,
@@ -303,6 +306,7 @@ public final class SwiftailTransportProvider: TransportProvider, @unchecked Send
     }
 
     public func stop() {
+        pathMonitor.stop()
         lock.lock()
         let rTask = runTask
         let eTask = eventTask

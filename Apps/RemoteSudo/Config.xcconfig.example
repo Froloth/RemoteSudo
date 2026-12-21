@@ -14,5 +14,5 @@ ICLOUD_CONTAINER_IDENTIFIER = iCloud.io.remotesudo.vault
 KEYCHAIN_ACCESS_GROUP = io.remotesudo.shared
 // Optional HTTPS domain hosting /.well-known/apple-app-site-association for native iOS Passkey (FIDO2).
 FIDO_RP_ID =
-MARKETING_VERSION = 0.7.0
-CURRENT_PROJECT_VERSION = 66
+MARKETING_VERSION = 0.7.1
+CURRENT_PROJECT_VERSION = 70

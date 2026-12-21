@@ -72,6 +72,13 @@ enum MacConnectionStatus: Equatable {
         case .notChecked, .probing: return .neutral
         }
     }
+
+    /// Pill contents a card cycles through on its own (launch probe, re-check, probe result).
+    /// The status pill reserves the widest of these so the pill row never resizes or rewraps.
+    /// `tailscaleBlocked` is left out: it comes from the saved address, not from a probe.
+    static let probeCyclePillContents: [RemoteSudoStatusPill.Content] = [
+        MacConnectionStatus.notChecked, .probing, .reachable(nil), .screenSharingOff, .offline(""), .hostUnresolved,
+    ].map { RemoteSudoStatusPill.Content($0.pillTitle, systemImage: $0.pillSymbol) }
 }
 
 /// How the editor wants the Keychain credential of a profile to change on save.
@@ -288,6 +295,16 @@ final class RemoteHostListModel {
         probeTasks[id]?.cancel()
         probeTasks[id] = nil
         probeStates[id] = nil
+    }
+
+    /// Clears cached probe results (for example while Swiftail is reconnecting after backgrounding)
+    /// so cards do not keep displaying a stale `연결됨` from a previous network session.
+    func invalidateProbeStates() {
+        for task in probeTasks.values {
+            task.cancel()
+        }
+        probeTasks.removeAll()
+        probeStates.removeAll()
     }
 
     /// Runs a credential-free probe for a saved profile and records banner + security types.

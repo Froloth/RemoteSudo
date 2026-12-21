@@ -77,10 +77,18 @@ final class KCSecretMacAppModel: ObservableObject {
     private var displayListener: SealedFrameListener<DisplayControl.Packet>?
     @Published private(set) var displayControlEnabled = false
     @Published private(set) var startingDisplayControl = false
+    /// A paired device turned on the portrait monitor; the physical display mirrors it.
+    @Published private(set) var portraitDisplayActive = false
 
-    func setDisplayControl(_ enabled: Bool) async {
-        guard enabled else { stopDisplayControl(); return }
+    func endPortraitDisplay() {
+        displayControl.endPortrait()
+    }
+
+    /// Always on while the app runs: requests must be signed by a paired device key, and every
+    /// change reverts after 30 seconds unless the requesting device confirms it.
+    func startDisplayControl() async {
         guard displayListener == nil else { return }
+        displayControl.onPortraitChange = { [weak self] active in self?.portraitDisplayActive = active }
         startingDisplayControl = true
         defer { startingDisplayControl = false }
         let listener = SealedFrameListener<DisplayControl.Packet>(
@@ -375,6 +383,7 @@ final class KCSecretMacAppModel: ObservableObject {
         installSystemObservers()
 
         startIPCServer()
+        Task { await startDisplayControl() }
         refresh()
         // Auto-start Swiftail only after this Mac has completed Tailscale registration once;
         // otherwise wait until the user clicks "Swiftail 로그인" so the AuthURL is always fresh.

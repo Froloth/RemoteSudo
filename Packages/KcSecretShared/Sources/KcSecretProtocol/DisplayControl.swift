@@ -46,8 +46,35 @@ public enum DisplayControl {
     public enum Action: Codable, Sendable {
         case list
         case preview(token: UUID, mode: Int32)
+        /// Adds a virtual portrait monitor that the physical displays mirror. Uses a `list` token.
+        /// Like `preview`, it reverts unless kept; once kept it lasts while the device sends `renew`.
+        case portrait(token: UUID, width: Int, height: Int)
         case keep(token: UUID)
         case restore(token: UUID)
+        /// Extends a kept portrait monitor. The Mac removes it when renewals stop.
+        case renew(token: UUID)
+    }
+
+    /// Portrait monitor size limits, in pixels. The Mac rejects anything outside them.
+    public enum Portrait {
+        public static let widths = 480...2400
+        public static let heights = 640...3600
+        /// Seconds between `renew` requests; the Mac waits three times this long.
+        public static let renewInterval: Double = 20
+
+        public static func isValid(width: Int, height: Int) -> Bool {
+            widths.contains(width) && heights.contains(height) && height > width
+        }
+
+        /// Size for a portrait monitor that matches `safeArea` (points, either orientation),
+        /// scaled by `scale` Mac pixels per point and rounded to even numbers.
+        public static func size(fitting safeArea: (width: Double, height: Double), scale: Double) -> (width: Int, height: Int)? {
+            let short = min(safeArea.width, safeArea.height), long = max(safeArea.width, safeArea.height)
+            guard short > 0, scale > 0 else { return nil }
+            func even(_ value: Double) -> Int { Int((value / 2).rounded()) * 2 }
+            let size = (width: even(short * scale), height: even(long * scale))
+            return isValid(width: size.width, height: size.height) ? size : nil
+        }
     }
 
     public struct Request: Codable, Sendable {
