@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>후보 C · 메뉴바 중심 + 미니멀 금고 창 (RemoteSudo macOS)</title>
+<style>
+  :root {
+    --canvas: rgb(15 22 26);
+    --surface: rgb(23 34 40);
+    --elevated: rgb(32 46 54);
+    --text: rgb(236 244 240);
+    --muted: rgb(152 174 168);
+    --border: rgb(42 60 69);
+    --accent: rgb(61 214 140);
+    --accent-fg: rgb(10 20 16);
+    --warn: rgb(232 166 67);
+    --danger: rgb(240 106 97);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: rgb(9 13 16);
+    color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Pretendard Variable", sans-serif;
+    padding: 28px;
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+  .popover {
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 18px 48px rgb(0 0 0 / 0.45);
+  }
+  .pop-header {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .brand-chip { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+  .shield-dot {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: rgb(61 214 140 / 0.16); border: 1px solid var(--accent);
+    display: grid; place-items: center; color: var(--accent); font-weight: 800;
+  }
+  .status-badge {
+    font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+    background: rgb(61 214 140 / 0.14); color: var(--accent);
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: grid;
+    gap: 8px;
+  }
+  .card.approval {
+    background: var(--elevated);
+    border-color: var(--warn);
+  }
+  .card-title { font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; }
+  .sub { font-size: 13px; color: var(--muted); }
+  .actions { display: flex; gap: 8px; margin-top: 4px; }
+  .btn {
+    flex: 1; padding: 9px 12px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); font: inherit; font-size: 13px; font-weight: 600;
+  }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .btn.danger { color: var(--danger); border-color: rgb(240 106 97 / 0.5); }
+  .pop-footer {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .minimal-window {
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-height: 580px;
+  }
+  .floating-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 999px; padding: 6px 8px 6px 14px;
+  }
+  .seg-pills { display: flex; gap: 6px; }
+  .seg { padding: 6px 14px; border-radius: 999px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .seg.active { background: var(--elevated); color: var(--text); }
+  .stack { display: grid; gap: 12px; }
+  .vault-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 16px 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .vault-card h2 { font-size: 15px; margin-bottom: 2px; }
+  .chip-row { display: flex; gap: 6px; margin-top: 6px; }
+  .chip {
+    font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    background: var(--elevated); color: var(--muted);
+  }
+  .chip.ok { color: var(--accent); background: rgb(61 214 140 / 0.14); }
+</style>
+</head>
+<body>
+  <aside class="popover" aria-label="메뉴바 팝오버">
+    <div class="pop-header">
+      <div class="brand-chip">
+        <span class="shield-dot">RS</span>
+        <div>
+          <div>RemoteSudo</div>
+          <div class="sub" style="font-size:12px;">iCloud · APNs 준비됨</div>
+        </div>
+      </div>
+      <span class="status-badge">해제됨</span>
+    </div>
+
+    <div class="card approval">
+      <div class="card-title">
+        <span>호스트 권한 승인</span>
+        <span style="color:var(--warn)">24초</span>
+      </div>
+      <div class="sub">xcode-mcp-allow-folder · eyephone Dynamic Island 알림 전송됨</div>
+      <div class="actions">
+        <button class="btn primary" type="button">Touch ID 승인</button>
+        <button class="btn danger" type="button">거절</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>자주 쓰는 키</span><span class="sub">클립보드 자동 지움</span></div>
+      <div class="sub">OPENAI_API_KEY · 5분 임대 활성</div>
+      <div class="sub">GITHUB_RELEASE_TOKEN · 엄격</div>
+    </div>
+
+    <div class="pop-footer">
+      <button class="btn" type="button">보관함 열기</button>
+      <button class="btn" type="button">설정 (⌘,)</button>
+    </div>
+  </aside>
+
+  <section class="minimal-window" aria-label="미니멀 보관함 창">
+    <header class="floating-bar">
+      <div class="seg-pills">
+        <span class="seg active">보관함</span>
+        <span class="seg">활동 기록</span>
+      </div>
+      <div class="sub">검색 (⌘F) · 기기와 APNs는 설정(⌘,)으로 분리</div>
+      <button class="btn primary" style="flex:0 0 auto;border-radius:999px;padding:7px 14px;" type="button">+ 추가</button>
+    </header>
+
+    <div class="stack">
+      <article class="vault-card">
+        <div>
+          <h2>OPENAI_API_KEY</h2>
+          <div class="sub">env/FD 무평문 브로커 실행 · 최근 eyephone에서 Face ID 승인</div>
+          <div class="chip-row">
+            <span class="chip ok">5분 임대 활성</span>
+            <span class="chip">표준 보안</span>
+          </div>
+        </div>
+        <button class="btn" style="flex:0 0 auto;" type="button">상세 보기</button>
+      </article>
+
+      <article class="vault-card">
+        <div>
+          <h2>oozoofrog-macmini · 원격 제어</h2>
+          <div class="sub">Tailscale ARD Type 30 · 26ms · 해상도 30초 복원 지원</div>
+          <div class="chip-row">
+            <span class="chip ok">Tailscale 전용</span>
+            <span class="chip">Dynamic Island 연동</span>
+          </div>
+        </div>
+        <button class="btn" style="flex:0 0 auto;" type="button">원격 설정</button>
+      </article>
+
+      <article class="vault-card">
+        <div>
+          <h2>Design Studio 페어링 요청 정책</h2>
+          <div class="sub">설정(⌘,) → 보안 정책에서 원격 페어링 승인과 APNs .p8 키를 한곳에서 관리합니다.</div>
+          <div class="chip-row">
+            <span class="chip">설정 창 분리</span>
+            <span class="chip ok">중복 버튼 제거</span>
+          </div>
+        </div>
+        <button class="btn" style="flex:0 0 auto;" type="button">설정 열기</button>
+      </article>
+    </div>
+  </section>
+</body>
+</html>

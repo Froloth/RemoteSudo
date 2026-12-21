@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>후보 B · 하드웨어 보안 관제 콘솔 (RemoteSudo macOS)</title>
+<style>
+  :root {
+    --canvas: rgb(11 16 20);
+    --surface: rgb(18 26 32);
+    --elevated: rgb(25 36 44);
+    --text: rgb(235 244 240);
+    --muted: rgb(142 166 160);
+    --border: rgb(38 54 63);
+    --accent: rgb(61 214 140);
+    --accent-fg: rgb(10 20 16);
+    --warn: rgb(232 166 67);
+    --danger: rgb(240 106 97);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: rgb(7 10 13);
+    color: var(--text);
+    font: 13px/1.4 ui-monospace, "SF Mono", "Pretendard Variable", -apple-system, monospace;
+    padding: 20px;
+  }
+  .console {
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    min-height: 620px;
+  }
+  .telemetry {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .metric-cell {
+    padding: 12px 14px;
+    border-right: 1px solid var(--border);
+    display: grid; gap: 3px;
+  }
+  .metric-cell:last-child { border-right: 0; }
+  .metric-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .metric-val { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .led { width: 8px; height: 8px; border-radius: 999px; background: var(--accent); display: inline-block; }
+  .led.warn { background: var(--warn); }
+  .tabbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--canvas);
+  }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    padding: 5px 11px; border: 1px solid var(--border); border-radius: 4px;
+    color: var(--muted); background: var(--surface);
+  }
+  .tab.active { color: var(--accent-fg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr 330px;
+  }
+  .table-pane { border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .filter-bar {
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; color: var(--muted);
+  }
+  table { width: 100%; border-collapse: collapse; }
+  th, td {
+    text-align: left; padding: 10px 14px;
+    border-bottom: 1px solid rgb(38 54 63 / 0.7);
+    font-size: 12px;
+  }
+  th { color: var(--muted); font-weight: 600; background: var(--surface); }
+  tr.active td { background: var(--elevated); }
+  .tag {
+    display: inline-block; padding: 2px 6px; border-radius: 3px;
+    border: 1px solid var(--border); font-size: 11px;
+  }
+  .tag.ok { border-color: var(--accent); color: var(--accent); }
+  .tag.warn { border-color: var(--warn); color: var(--warn); }
+  aside.inspector {
+    background: var(--surface);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel-title { font-size: 11px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+  .wire-box {
+    border: 1px solid var(--border); background: var(--canvas);
+    border-radius: 6px; padding: 12px; display: grid; gap: 8px;
+  }
+  .wire-box.urgent { border-color: var(--warn); }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn {
+    padding: 7px 10px; border-radius: 4px; border: 1px solid var(--border);
+    background: var(--elevated); color: var(--text); font: inherit; font-weight: 600;
+  }
+  .btn.approve { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .btn.deny { border-color: var(--danger); color: var(--danger); }
+  .progress { height: 4px; background: var(--elevated); overflow: hidden; }
+  .progress > i { display: block; width: 68%; height: 100%; background: var(--warn); }
+</style>
+</head>
+<body>
+  <main class="console" aria-label="후보 B 하드웨어 보안 관제 콘솔">
+    <header class="telemetry">
+      <div class="metric-cell">
+        <span class="metric-label">보관함 상태</span>
+        <span class="metric-val"><i class="led"></i>UNLOCKED · 18 KEYS</span>
+        <span class="metric-label">Zero-Plaintext</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">CloudKit 릴레이</span>
+        <span class="metric-val"><i class="led"></i>SYNCED · 3 DEVICES</span>
+        <span class="metric-label">v5 Query + Delta</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">Tailscale ARD</span>
+        <span class="metric-val"><i class="led"></i>RFB 003.889 · 26ms</span>
+        <span class="metric-label">100.112.88.120:5900</span>
+      </div>
+      <div class="metric-cell">
+        <span class="metric-label">APNs Dynamic Island</span>
+        <span class="metric-val"><i class="led warn"></i>KEY READY · SANDBOX</span>
+        <span class="metric-label">eyephone push-to-start</span>
+      </div>
+    </header>
+
+    <div class="tabbar">
+      <div class="tabs">
+        <span class="tab active">보관함 테이블</span>
+        <span class="tab">신뢰 기기 · 원격 제어</span>
+        <span class="tab">보안 정책 · APNs</span>
+        <span class="tab">감사 로그</span>
+      </div>
+      <div>
+        <span class="tag ok">⌘R 동기화</span>
+        <span class="tag">⌘L 잠금</span>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <section class="table-pane">
+        <div class="filter-bar">
+          <span>FILTER: 전체 (18) · 엄격 (4) · 임대 중 (1)</span>
+          <span>정렬: 최근 사용순</span>
+        </div>
+        <table>
+          <thead>
+            <tr><th>키 / 대상</th><th>유형</th><th>보안 등급</th><th>최근 승인</th><th>상태</th></tr>
+          </thead>
+          <tbody>
+            <tr class="active">
+              <td><strong>OPENAI_API_KEY</strong><br><span style="color:var(--muted)">env/FD 브로커 실행</span></td>
+              <td>API 키</td>
+              <td><span class="tag ok">STANDARD</span></td>
+              <td>eyephone · 1분 전</td>
+              <td><span class="tag ok">임대 04:12</span></td>
+            </tr>
+            <tr>
+              <td><strong>xcode-mcp-allow-folder</strong><br><span style="color:var(--muted)">/Users/oozoofrog/develop/froloth</span></td>
+              <td>Host Gate</td>
+              <td><span class="tag warn">STRICT</span></td>
+              <td>대기 중</td>
+              <td><span class="tag warn">승인 대기</span></td>
+            </tr>
+            <tr>
+              <td><strong>oozoofrog-macmini</strong><br><span style="color:var(--muted)">Apple ARD Type 30</span></td>
+              <td>원격 호스트</td>
+              <td><span class="tag ok">TAILSCALE</span></td>
+              <td>eyepadair · 18분 전</td>
+              <td><span class="tag ok">ONLINE</span></td>
+            </tr>
+            <tr>
+              <td><strong>GITHUB_RELEASE_TOKEN</strong><br><span style="color:var(--muted)">gh release upload</span></td>
+              <td>API 키</td>
+              <td><span class="tag warn">STRICT</span></td>
+              <td>Touch ID · 어제</td>
+              <td><span class="tag">[REDACTED]</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <aside class="inspector">
+        <div class="panel-title">LIVE APPROVAL INSPECTOR</div>
+        <div class="wire-box urgent">
+          <div style="display:flex;justify-content:space-between;">
+            <strong>호스트 권한 승인</strong>
+            <span style="color:var(--warn)">24s</span>
+          </div>
+          <div style="color:var(--muted)">xcode-mcp-allow-folder · E2EE HPKE</div>
+          <div class="progress"><i></i></div>
+          <div style="color:var(--accent);font-size:11px;">APNs Dynamic Island 발송됨 → eyephone</div>
+          <div class="btn-row">
+            <button class="btn approve" type="button">Touch ID 승인</button>
+            <button class="btn deny" type="button">거절</button>
+          </div>
+        </div>
+
+        <div class="panel-title">ACTIVE CAPABILITY LEASES</div>
+        <div class="wire-box">
+          <div style="display:flex;justify-content:space-between;">
+            <strong>OPENAI_API_KEY</strong>
+            <span style="color:var(--accent)">04:12</span>
+          </div>
+          <div style="color:var(--muted)">범위: kc-secret-cli · 횟수 무제한</div>
+          <button class="btn deny" type="button">즉시 회수</button>
+        </div>
+
+        <div class="panel-title">APNS PUSH-TO-START</div>
+        <div class="wire-box">
+          <div style="color:var(--muted)">Key ID: AB12CD34EF · 로컬 키체인</div>
+          <button class="btn" type="button">테스트 Dynamic Island 발송</button>
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

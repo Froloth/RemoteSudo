@@ -1,148 +1,155 @@
 {
-  "version": 1,
-  "lockedAt": "2026-12-08T08:15:53Z",
-  "project": {
-    "name": "RemoteSudo",
-    "slug": "remote-sudo",
-    "oneLiner": "하드웨어 보안 키·Zero-Plaintext 권한 승격·Mac 원격 화면 제어를 통합한 RemoteSudo Apple 네이티브 브랜드 및 앱 아이콘 체계",
-    "audience": "에이전트 CLI·MCP와 Mac 원격 화면 제어를 함께 쓰는 시니어 엔지니어 (macOS · iOS/iPadOS · watchOS)",
-    "platforms": [
+  "dials" : {
+    "borderClarity" : 58,
+    "density" : 40,
+    "motion" : 32,
+    "roundness" : 52,
+    "warmth" : 0
+  },
+  "lockedAt" : "2026-12-13T23:08:08.575Z",
+  "notes" : "",
+  "project" : {
+    "audience" : "에이전트 CLI·MCP와 Mac 원격 화면 제어를 함께 쓰는 시니어 엔지니어 (macOS 중심)",
+    "constraints" : [
+      "Round 1에서 확정된 hardware-vault-shield 에메랄드(#1C9262/#3DD68C)·티타늄 슬레이트 톤 유지",
+      "흔한 보라·인디고 SaaS 그라데이션(#6366F1/#8B5CF6) 및 과한 네온 발광 절대 배제",
+      "다크 모드 중립 카드 테두리는 과한 초록 대신 차분한 슬레이트(#26363F) 유지",
+      "중복 상단바·카드 3중 중첩·중복 잠금 해제/동기화 버튼 제거",
+      "APNs Dynamic Island .p8 설정과 Design Studio 페어링 정책이 찾기 쉬운 정보 구조 확보"
+    ],
+    "name" : "RemoteSudo",
+    "oneLiner" : "macOS 보관함·실시간 승인·APNs Dynamic Island 발송·원격 제어를 통합한 RemoteSudo Mac 앱 레이아웃 개편 (Round 2)",
+    "platforms" : [
       "apple"
     ],
-    "references": [
-      "아노다이즈드 티타늄-슬레이트 하드웨어 보안 키와 물리 금고 방패 계측기"
+    "references" : [
+      "후보 A: macOS 네이티브 사이드바 커맨드 센터 + 분리된 설정(⌘,) 창",
+      "후보 B: 상단 4-노드 하드웨어 계측 리본 + 우측 실시간 승인/임대 관제 콘솔",
+      "후보 C: 중복 버튼을 없앤 메뉴바 팝오버 중심 + 미니멀 보관함 창"
     ],
-    "constraints": [
-      "흔한 보라·인디고 SaaS 그라데이션(#6366F1/#8B5CF6) 및 과한 네온 발광 절대 배제",
-      "아이콘 내부에 작은 텍스트(REMOTESUDO, SUDO, FROLOTH, REMOTE 등 글자) 넣지 않기",
-      "팀 아바타를 배제하고 RemoteSudo 본질이 60pt 홈 화면·32px·16px에서도 즉시 식별되게 유지",
-      "Dynamic Type, Dark/Tinted 홈 화면 모드, Reduce Motion을 100% 존중"
-    ]
+    "slug" : "remote-sudo"
   },
-  "selectedCandidate": {
-    "id": "hardware-vault-shield",
-    "name": "하드웨어 금고 · 보안 실드",
-    "tagline": "무광 티타늄 슬레이트 금고판 + 하단 에메랄드 열쇠 방패 배지 (에이전트 보안·Zero-Plaintext 강조)",
-    "rationale": "무광 티타늄 슬레이트 금고와 에메랄드 강조 톤을 기반으로 RemoteSudo 본질(원격 sudo 권한 승격 · Zero-Plaintext 승인 · Mac 원격 제어) 정체성을 전달합니다.",
-    "referenceMetaphor": "아노다이즈드 티타늄 하드웨어 보안 키 + 물리 금고 방패 계측기",
-    "palette": {
-      "light": {
-        "canvas": "#EEF2F0",
-        "surface": "#F8FAF9",
-        "surfaceElevated": "#FFFFFF",
-        "textPrimary": "#141D21",
-        "textSecondary": "#4A5A60",
-        "border": "#CBD6D1",
-        "borderStrong": "#7FA092",
-        "accent": "#1C9262",
-        "accentForeground": "#FFFFFF",
-        "danger": "#C93B32",
-        "success": "#1C9262",
-        "warning": "#B57114"
+  "realContent" : {
+    "appTitle" : "RemoteSudo",
+    "emptyState" : {
+      "action" : "테스트 Dynamic Island 보내기",
+      "body" : "Mac CLI·MCP 도구나 페어링 요청이 들어오면 이곳과 iPhone Dynamic Island에 동시에 표시됩니다.",
+      "title" : "대기 중인 승인 요청이 없습니다"
+    },
+    "errorState" : {
+      "body" : "설정(⌘,) → APNs · Dynamic Island에서 Apple .p8 키를 로컬 키체인에 등록하면 잠긴 iPhone에도 Dynamic Island를 바로 띄울 수 있습니다.",
+      "retryLabel" : "APNs 설정 열기",
+      "title" : "APNs 키(.p8)가 등록되지 않았습니다"
+    },
+    "longStringSample" : "oozoofrog-macmini.taild65e84.ts.net:5900 · dev.oozoofrog.RemoteSudoIOS.push-type.liveactivity",
+    "metrics" : [
+      {
+        "delta" : "Zero-Plaintext",
+        "label" : "보관함",
+        "value" : "잠금 해제 · 18키"
       },
-      "dark": {
-        "canvas": "#0E1419",
-        "surface": "#162027",
-        "surfaceElevated": "#1F2C35",
-        "textPrimary": "#EAF2EE",
-        "textSecondary": "#95ABA5",
-        "border": "#26363F",
-        "borderStrong": "#3DD68C",
-        "accent": "#3DD68C",
-        "accentForeground": "#0A1410",
-        "danger": "#F06A61",
-        "success": "#3DD68C",
-        "warning": "#E8A643"
+      {
+        "delta" : "26ms · Strict ARD",
+        "label" : "Tailscale ARD",
+        "value" : "RFB 003.889"
+      },
+      {
+        "delta" : "eyephone · 로컬 키체인 .p8",
+        "label" : "APNs Dynamic Island",
+        "value" : "준비됨"
       }
-    },
-    "typography": {
-      "displayFont": "'SF Pro Display', 'Pretendard Variable', -apple-system, sans-serif",
-      "bodyFont": "'SF Pro Text', 'Pretendard Variable', -apple-system, sans-serif",
-      "monoFont": "'SF Mono', ui-monospace, Menlo, monospace",
-      "appleFontDesign": "default",
-      "baseSizePx": 15,
-      "scaleRatio": 1.2
-    },
-    "defaultDials": {
-      "density": 58,
-      "warmth": 36,
-      "borderClarity": 82,
-      "roundness": 28,
-      "motion": 24
-    },
-    "appleNotes": "1px 에메랄드-슬레이트 헤어라인, 탭바·승인 카드의 명확한 상태 배지, 인디고/보라색 제거"
-  },
-  "dials": {
-    "density": 58,
-    "warmth": 36,
-    "borderClarity": 82,
-    "roundness": 28,
-    "motion": 24
-  },
-  "rejectedPatterns": [
-    "흔한 보라·인디고 SaaS 그라데이션(#6366F1/#8B5CF6) 및 과한 네온 발광",
-    "앱 아이콘 내부의 작은 텍스트(REMOTESUDO, SUDO, FROLOTH, REMOTE 등 글자)",
-    "팀 마스코트(아바타) 기반 앱 아이콘 — RemoteSudo 브랜드 개편에서 제외"
-  ],
-  "notes": "UI/디자인 토큰은 rv_eee845d4b340에서 확정된 hardware-vault-shield 유지. RemoteSudo 브랜드 리네이밍과 팀 아바타 제거 아이콘 3종(rv_90a98afa300b) 검토 대기 중.",
-  "realContent": {
-    "appTitle": "RemoteSudo",
-    "primaryAction": "연결 테스트 (Probe)",
-    "secondaryAction": "실시간 원격 제어",
-    "navItems": [
+    ],
+    "navItems" : [
       "보관함",
-      "승인",
-      "Mac 연결",
-      "원격 제어"
+      "승인 대기",
+      "원격 제어 · 기기",
+      "임대 · 활동 기록"
     ],
-    "metrics": [
+    "primaryAction" : "Touch ID 승인",
+    "secondaryAction" : "테스트 Dynamic Island 보내기",
+    "workspaceItems" : [
       {
-        "label": "보안 모델",
-        "value": "Zero-Plaintext",
-        "delta": "Apple ARD Type 30"
+        "meta" : "[REDACTED]",
+        "status" : "임대 04:12",
+        "subtitle" : "env/FD 무평문 브로커 실행 · eyephone Face ID 승인됨",
+        "title" : "OPENAI_API_KEY · 5분 임대 활성"
       },
       {
-        "label": "라이브 프로브",
-        "value": "RFB 003.889",
-        "delta": "Tailscale · 26–444ms"
+        "meta" : "E2EE HPKE",
+        "status" : "대기 24초",
+        "subtitle" : "/Users/oozoofrog/develop/froloth/FrolothRemote · APNs Dynamic Island 발송됨",
+        "title" : "xcode-mcp-allow-folder · Host Gate 요청"
       },
       {
-        "label": "승인 체계",
-        "value": "Any-One-Device",
-        "delta": "P-256 · CloudKit + Swiftail"
+        "meta" : "26ms",
+        "status" : "Strict ARD",
+        "subtitle" : "100.112.88.120:5900 · 해상도 30초 자동 복원 지원",
+        "title" : "oozoofrog-macmini · Apple Account (ARD)"
       }
     ],
-    "workspaceTitle": "신뢰된 Mac 호스트 및 에이전트 권한",
-    "workspaceItems": [
-      {
-        "title": "oozoofrog-macmini · Apple Account (ARD)",
-        "subtitle": "100.112.88.120:5900 · Strict (ARD only) · Tailscale 전용",
-        "status": "Strict ARD 충족",
-        "meta": "RFB 003.889"
-      },
-      {
-        "title": "OPENAI_API_KEY · Capability Lease (5분)",
-        "subtitle": "env/FD 무평문 브로커 실행 · LOCAL_PEERTOKEN + SecCode 상호 인증",
-        "status": "Touch ID 승인됨",
-        "meta": "[REDACTED]"
-      },
-      {
-        "title": "xcode-mcp-allow-folder · Host Gate 요청",
-        "subtitle": "/Users/oozoofrog/develop/froloth/FrolothRemote · zeroized sudo -S",
-        "status": "대기 중 (.strict)",
-        "meta": "E2EE HPKE"
-      }
-    ],
-    "longStringSample": "oozoofrog-macmini.taild65e84.ts.net:5900 · dev.oozoofrog.RemoteSudoIOS · io.remotesudo.vnc-credentials",
-    "emptyState": {
-      "title": "저장된 Mac 호스트가 없습니다",
-      "body": "Mac의 Tailscale IP(100.64.0.0/10) 또는 MagicDNS(.ts.net) 주소를 추가해 Apple ARD 원격 제어를 시작하세요.",
-      "action": "Mac 호스트 추가"
+    "workspaceTitle" : "보관함·실시간 승인·원격 제어"
+  },
+  "rejectedPatterns" : [
+
+  ],
+  "selectedCandidate" : {
+    "appleNotes" : "메뉴바 팝오버 중복 해제 버튼 제거 + 하단 2버튼 정리, 메인 창은 사이드바 없는 단일 컬럼 + 플로팅 상단 필 바.",
+    "defaultDials" : {
+      "borderClarity" : 58,
+      "density" : 40,
+      "motion" : 32,
+      "roundness" : 52,
+      "warmth" : 44
     },
-    "errorState": {
-      "title": "Tailscale 피어 정책에 의해 연결이 차단되었습니다",
-      "body": "호스트가 Tailscale 대역(100.64.0.0/10 · fd7a:115c:a1e0::/48 · *.ts.net)에 속하지 않습니다. 비-Tailscale 연결을 허용하려면 호스트 설정을 확인하세요.",
-      "retryLabel": "신뢰 정책 확인"
+    "id" : "mac-menubar-utility",
+    "layoutProfile" : {
+      "contentLayout" : "single-column",
+      "navigation" : "floating-toolbar",
+      "surfaceTreatment" : "elevated-cards",
+      "viewportFocus" : "editorial-index"
+    },
+    "name" : "후보 C · 메뉴바 중심 + 미니멀 금고 창",
+    "palette" : {
+      "dark" : {
+        "accent" : "#3DD68C",
+        "accentForeground" : "#0A1410",
+        "border" : "#2A3C45",
+        "borderStrong" : "#3DD68C",
+        "canvas" : "#0F161A",
+        "danger" : "#F06A61",
+        "success" : "#3DD68C",
+        "surface" : "#172228",
+        "surfaceElevated" : "#202E36",
+        "textPrimary" : "#ECF4F0",
+        "textSecondary" : "#98AEA8",
+        "warning" : "#E8A643"
+      },
+      "light" : {
+        "accent" : "#1C9262",
+        "accentForeground" : "#FFFFFF",
+        "border" : "#CAD9D4",
+        "borderStrong" : "#2C9B6E",
+        "canvas" : "#EFF4F2",
+        "danger" : "#C93B32",
+        "success" : "#1C9262",
+        "surface" : "#F9FCFB",
+        "surfaceElevated" : "#FFFFFF",
+        "textPrimary" : "#132022",
+        "textSecondary" : "#4B6160",
+        "warning" : "#B57114"
+      }
+    },
+    "rationale" : "평소 작업은 군더더기 없는 메뉴바 팝오버에서 1초 만에 승인·복사하고, 메인 창은 사이드바를 빼고 보관함·활동 기록에만 집중시킨 뒤 기기·정책·APNs 설정은 설정(⌘,) 창으로 넘깁니다.",
+    "referenceMetaphor" : "Raycast·1Password Mini 감각의 경량 Apple 네이티브 메뉴바 유틸리티",
+    "tagline" : "중복 버튼을 없앤 3-구역 메뉴바 팝오버 + 사이드바 없는 플로팅 필 미니멀 보관함 창",
+    "typography" : {
+      "appleFontDesign" : "rounded",
+      "baseSizePx" : 15,
+      "bodyFont" : "'SF Pro Text', 'Pretendard Variable', -apple-system, sans-serif",
+      "displayFont" : "'SF Pro Rounded', 'Pretendard Variable', -apple-system, sans-serif",
+      "monoFont" : "'SF Mono', ui-monospace, Menlo, monospace",
+      "scaleRatio" : 1.25
     }
-  }
+  },
+  "version" : 1
 }

@@ -1,6 +1,6 @@
 ---
 name: remote-sudo-design
-description: Apply the locked RemoteSudo (하드웨어 금고 · 보안 실드) design environment tokens, anti-slop guardrails, and platform contracts when building or modifying UI and 3D scenes in this repository.
+description: Apply the locked RemoteSudo (후보 C · 메뉴바 중심 + 미니멀 금고 창) design environment tokens, anti-slop guardrails, and platform contracts when building or modifying UI and 3D scenes in this repository.
 ---
 
 # RemoteSudo Design Environment Skill
@@ -8,8 +8,9 @@ description: Apply the locked RemoteSudo (하드웨어 금고 · 보안 실드) 
 Use this project-specific design environment for every UI or 3D change in **RemoteSudo**.
 
 ## Locked Identity
-- **Direction**: 하드웨어 금고 · 보안 실드 (`hardware-vault-shield`)
-- **Metaphor**: 아노다이즈드 티타늄 하드웨어 보안 키 + 물리 금고 방패 계측기
+- **Direction**: 후보 C · 메뉴바 중심 + 미니멀 금고 창 (`mac-menubar-utility`)
+- **Metaphor**: Raycast·1Password Mini 감각의 경량 Apple 네이티브 메뉴바 유틸리티
+- **Layout Architecture**: `floating-toolbar` · `single-column` · `elevated-cards` · `editorial-index`
 - **Key Accent**: `#1C9262` (Light) / `#3DD68C` (Dark)
 - **Source of Truth**: `.design-env/tokens.json` + `DESIGN.md`
 
@@ -17,9 +18,7 @@ Use this project-specific design environment for every UI or 3D change in **Remo
 - **Apple Native**: Use `DesignTokens.Colors`, `DesignTokens.Typography` (Dynamic Type), `DesignTokens.Spacing`, and `DesignTokens.Motion.standard(reduceMotion:)`. Load colors from `.design-env/generated/apple/Assets.xcassets`. Never hardcode `Color(hex:)`, `.font(.system(size:))`, or magic fixed `.frame(width:height:)`.
 
 ## Explicitly Rejected Patterns
-- Do NOT introduce `흔한 보라·인디고 SaaS 그라데이션(#6366F1/#8B5CF6) 및 과한 네온 발광`.
-- Do NOT introduce `앱 아이콘 내부의 작은 텍스트(REMOTESUDO, SUDO, FROLOTH, REMOTE 등 글자)`.
-- Do NOT introduce `팀 아바타(마스코트) 기반 앱 아이콘 — RemoteSudo 정체성에 집중`.
+- Avoid generic AI SaaS clichés (purple hero gradients, unrequested cream/terracotta combos, decorative 01/02/03 badges).
 
 ## Mandatory Verification Before Finishing UI/3D Changes
 1. Run `design-workbench sync-check --project .` to verify `DESIGN.md` matches `.design-env/tokens.json`.

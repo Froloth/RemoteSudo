@@ -34,13 +34,13 @@
 
 | Token | Light | Dark | High-Contrast Light | High-Contrast Dark |
 | --- | --- | --- | --- | --- |
-| `color.canvas` | `#EEF2F0` | `#0E1419` | `#FFFFFF` | `#050608` |
-| `color.surface` | `#F8FAF9` | `#162027` | `#F5F6F8` | `#0E1014` |
-| `color.surfaceElevated` | `#FFFFFF` | `#1F2C35` | `#FFFFFF` | `#181C22` |
-| `color.textPrimary` | `#141D21` | `#EAF2EE` | `#0A0A0B` | `#FFFFFF` |
-| `color.textSecondary` | `#4A5A60` | `#95ABA5` | `#272A30` | `#E2E6EC` |
-| `color.border` | `#A6BDB3` | `#309C6C` | `#4A4F59` | `#8E96A4` |
-| `color.borderStrong` | `#69857B` | `#60DCA0` | `#0A0A0B` | `#FFFFFF` |
+| `color.canvas` | `#EFF4F2` | `#0F161A` | `#FFFFFF` | `#050608` |
+| `color.surface` | `#F8FCFB` | `#172228` | `#F5F6F8` | `#0E1014` |
+| `color.surfaceElevated` | `#FEFFFF` | `#202D35` | `#FFFFFF` | `#181C22` |
+| `color.textPrimary` | `#132022` | `#ECF4F0` | `#0A0A0B` | `#FFFFFF` |
+| `color.textSecondary` | `#4B6160` | `#98AEA8` | `#272A30` | `#E2E6EC` |
+| `color.border` | `#89C7AE` | `#2C845E` | `#4A4F59` | `#8E96A4` |
+| `color.borderStrong` | `#288963` | `#56DA9B` | `#0A0A0B` | `#FFFFFF` |
 | `color.accent` | `#1C9262` | `#3DD68C` | `#156F4A` | `#6CE0A8` |
 | `color.accentForeground` | `#FFFFFF` | `#0A1410` | `#FFFFFF` | `#050608` |
 | `color.danger` | `#C93B32` | `#F06A61` | `#991B1B` | `#FF6B6B` |
@@ -51,16 +51,16 @@
 
 | Category | Token | Value |
 | --- | --- | --- |
-| Typography | `displayFont` | `'SF Pro Display', 'Pretendard Variable', -apple-system, sans-serif` |
+| Typography | `displayFont` | `'SF Pro Rounded', 'Pretendard Variable', -apple-system, sans-serif` |
 | Typography | `bodyFont` | `'SF Pro Text', 'Pretendard Variable', -apple-system, sans-serif` |
 | Typography | `monoFont` | `'SF Mono', ui-monospace, Menlo, monospace` |
-| Typography | `appleDesign` | `default` |
-| Typography | `size.body / title / display` | `15px / 22px / 26px` |
-| Spacing | `xs / sm / md / lg / xl / panelPadding` | `4px / 8px / 14px / 20px / 28px / 18px` |
-| Radius | `sm / md / lg / pill` | `2px / 4px / 6px / 999px` |
-| Border | `width / strongWidth / focusRingWidth` | `1.5px / 2px / 2px` |
-| Motion | `durationFast / Base / Slow` | `92ms / 158ms / 258ms` |
-| Motion | `easing / spring` | `cubic-bezier(0.2, 0, 0, 1)` (response `0.25`, damping `0.89`) |
+| Typography | `appleDesign` | `rounded` |
+| Typography | `size.body / title / display` | `15px / 23px / 29px` |
+| Spacing | `xs / sm / md / lg / xl / panelPadding` | `4px / 9px / 15px / 21px / 30px / 19px` |
+| Radius | `sm / md / lg / pill` | `4px / 7px / 11px / 999px` |
+| Border | `width / strongWidth / focusRingWidth` | `1px / 2px / 2px` |
+| Motion | `durationFast / Base / Slow` | `99ms / 171ms / 277ms` |
+| Motion | `easing / spring` | `cubic-bezier(0.2, 0, 0, 1)` (response `0.27`, damping `0.87`) |
 | Motion | `reducedMotionPolicy` | `respect-system-instant-fade` |
 <!-- design-workbench:tokens:end -->
 

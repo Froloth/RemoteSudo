@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>후보 A · 사이드바 커맨드 센터 (RemoteSudo macOS)</title>
+<style>
+  :root {
+    --canvas: rgb(14 20 25);
+    --sidebar: rgb(19 27 33);
+    --surface: rgb(22 32 39);
+    --elevated: rgb(31 44 53);
+    --text: rgb(234 242 238);
+    --muted: rgb(149 171 165);
+    --border: rgb(38 54 63);
+    --border-strong: rgb(61 214 140);
+    --accent: rgb(61 214 140);
+    --accent-fg: rgb(10 20 16);
+    --warn: rgb(232 166 67);
+    --danger: rgb(240 106 97);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: rgb(9 13 17);
+    color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Pretendard Variable", sans-serif;
+    padding: 24px;
+    display: grid;
+    gap: 20px;
+  }
+  .window {
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    min-height: 540px;
+  }
+  aside.rail {
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    padding: 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .traffic { display: flex; gap: 7px; padding: 2px 4px 8px; }
+  .dot { width: 11px; height: 11px; border-radius: 999px; background: rgb(56 72 82); }
+  .rail-title { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 8px; letter-spacing: .04em; }
+  nav.sections { display: flex; flex-direction: column; gap: 4px; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; border-radius: 8px; color: var(--text); font-weight: 500;
+  }
+  .nav-item.active { background: var(--elevated); border: 1px solid var(--border); }
+  .badge {
+    font: 600 11px/1 ui-monospace, "SF Mono", monospace;
+    padding: 3px 7px; border-radius: 999px;
+    background: rgb(61 214 140 / 0.16); color: var(--accent);
+  }
+  .badge.warn { background: rgb(232 166 67 / 0.18); color: var(--warn); }
+  .rail-footer {
+    margin-top: auto;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    display: grid;
+    gap: 8px;
+  }
+  .sync-line { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; padding: 0 6px; }
+  .btn-ghost {
+    width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 13px;
+  }
+  .main-pane { display: grid; grid-template-rows: 52px 1fr; }
+  header.toolbar {
+    border-bottom: 1px solid var(--border);
+    padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: var(--surface);
+  }
+  .search {
+    flex: 1; max-width: 340px;
+    background: var(--canvas); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 12px; color: var(--muted); font-size: 13px;
+  }
+  .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+  .pill {
+    padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--elevated); font-size: 12px; color: var(--text);
+  }
+  .pill.accent { border-color: var(--border-strong); color: var(--accent); }
+  .btn-primary {
+    padding: 6px 12px; border-radius: 8px; border: 0;
+    background: var(--accent); color: var(--accent-fg); font-weight: 600; font-size: 13px;
+  }
+  .split-content { display: grid; grid-template-columns: 290px 1fr; }
+  .list-col {
+    border-right: 1px solid var(--border);
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .item-row {
+    padding: 11px 12px; border-radius: 10px; border: 1px solid transparent;
+    background: var(--surface); display: grid; gap: 4px;
+  }
+  .item-row.selected { border-color: var(--border-strong); background: var(--elevated); }
+  .item-top { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .detail-col { padding: 20px 22px; display: flex; flex-direction: column; gap: 16px; }
+  .detail-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .detail-header h1 { font-size: 20px; font-weight: 700; }
+  .group-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; display: grid; gap: 10px;
+  }
+  .kv { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; border-bottom: 1px solid rgb(38 54 63 / 0.55); padding-bottom: 8px; }
+  .kv:last-child { border-bottom: 0; padding-bottom: 0; }
+  .kv span:first-child { color: var(--muted); }
+  .settings-preview {
+    background: var(--canvas); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px 20px; display: grid; gap: 12px;
+  }
+  .settings-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+  .stab { padding: 6px 12px; border-radius: 8px; font-size: 13px; color: var(--muted); }
+  .stab.active { background: var(--elevated); color: var(--text); border: 1px solid var(--border); }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+</style>
+</head>
+<body>
+  <section class="window" aria-label="후보 A 사이드바 커맨드 센터">
+    <aside class="rail">
+      <div class="traffic"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+      <div class="rail-title">REMOTESUDO</div>
+      <nav class="sections">
+        <div class="nav-item active"><span>보관함</span><span class="badge">18</span></div>
+        <div class="nav-item"><span>승인 대기</span><span class="badge warn">2</span></div>
+        <div class="nav-item"><span>원격 제어 · 기기</span><span class="badge">3</span></div>
+        <div class="nav-item"><span>임대 · 활동 기록</span></div>
+      </nav>
+      <div class="rail-footer">
+        <div class="sync-line"><span>iCloud 동기화</span><span>방금 전</span></div>
+        <div class="sync-line"><span>APNs Dynamic Island</span><span style="color:var(--accent)">준비됨</span></div>
+        <button class="btn-ghost" type="button">설정 열기 (⌘,)</button>
+      </div>
+    </aside>
+
+    <div class="main-pane">
+      <header class="toolbar">
+        <div class="search">보관함·환경변수·도메인 검색 (⌘F)</div>
+        <div class="toolbar-actions">
+          <span class="pill accent">잠금 해제됨</span>
+          <span class="pill">동기화</span>
+          <button class="btn-primary" type="button">+ 새 항목</button>
+        </div>
+      </header>
+
+      <div class="split-content">
+        <div class="list-col">
+          <div class="item-row selected">
+            <div class="item-top"><span>OPENAI_API_KEY</span><span class="badge">5분 임대</span></div>
+            <div class="mono">env/FD 브로커 · Touch ID 승인됨</div>
+          </div>
+          <div class="item-row">
+            <div class="item-top"><span>xcode-mcp-allow-folder</span><span class="badge warn">엄격</span></div>
+            <div class="mono">Host Gate · E2EE HPKE</div>
+          </div>
+          <div class="item-row">
+            <div class="item-top"><span>oozoofrog-macmini</span><span class="badge">ARD</span></div>
+            <div class="mono">100.112.88.120:5900 · 26ms</div>
+          </div>
+        </div>
+
+        <div class="detail-col">
+          <div class="detail-header">
+            <div>
+              <h1>OPENAI_API_KEY</h1>
+              <div class="mono">Zero-Plaintext 브로커 실행 · 평문 노출 없음</div>
+            </div>
+            <div class="toolbar-actions">
+              <span class="pill">편집</span>
+              <button class="btn-primary" type="button">안전 실행</button>
+            </div>
+          </div>
+
+          <div class="group-box">
+            <div class="kv"><span>보안 등급</span><strong>표준 (5분 세션 허용 가능)</strong></div>
+            <div class="kv"><span>최근 승인 기기</span><strong>eyephone (Face ID · P-256)</strong></div>
+            <div class="kv"><span>호출 앱</span><span class="mono">kc-secret-cli · SecCode 검증됨</span></div>
+            <div class="kv"><span>비밀 값</span><span class="mono">[REDACTED · 32바이트 봉인]</span></div>
+          </div>
+
+          <div class="group-box">
+            <div class="kv"><span>대기 중인 승인 요청</span><strong style="color:var(--warn)">xcode-mcp-allow-folder (24초 남음)</strong></div>
+            <div class="kv"><span>원격 알림 발송</span><span style="color:var(--accent)">CloudKit + APNs Dynamic Island 전송됨</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="settings-preview" aria-label="분리된 macOS 설정 창">
+    <div class="settings-tabs">
+      <span class="stab">일반 · iCloud</span>
+      <span class="stab active">APNs · Dynamic Island</span>
+      <span class="stab">보안 정책 · 페어링</span>
+      <span class="stab">고급 · 브리지</span>
+    </div>
+    <div class="settings-grid">
+      <div class="group-box">
+        <div class="kv"><span>APNs 인증 키 (.p8)</span><span style="color:var(--accent)">로컬 키체인 저장됨</span></div>
+        <div class="kv"><span>Key ID / Team ID</span><span class="mono">AB12CD34EF · HY47J4787Q</span></div>
+      </div>
+      <div class="group-box">
+        <div class="kv"><span>대상 iPhone 토큰</span><span class="mono">eyephone (Sandbox) · 동기화됨</span></div>
+        <div class="kv"><span>연결 확인</span><strong style="color:var(--accent)">테스트 Dynamic Island 보내기</strong></div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
