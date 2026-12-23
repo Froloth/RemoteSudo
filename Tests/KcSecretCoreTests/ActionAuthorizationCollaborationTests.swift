@@ -347,6 +347,94 @@ struct ActionAuthorizationCollaborationTests {
 
     // MARK: - Daemon peer pinning
 
+    private static let gestureHubID = "dev.gesturehub.GestureHub"
+
+    @Test("Personal-team GestureHub can authorize and consume both client actions",
+          arguments: [IPCActionKind.macUIApp, .agentTool])
+    func gestureHubActions(kind: IPCActionKind) throws {
+        let peer = Self.pinnedPeer(signingIdentifier: Self.gestureHubID)
+        let daemon: DaemonService
+        let request: IPCRequestEnvelope
+        switch kind {
+        case .macUIApp:
+            daemon = makeDaemon()
+            request = authorizeRequest(ttl: 900, uses: 50)
+        case .agentTool:
+            daemon = try pairedIOSFixture().0
+            request = IPCRequestEnvelope(method: .authorizeAction, authorizeAction: IPCAuthorizeActionRequest(
+                kind: .agentTool, subject: "browserhub", operation: "human_handoff",
+                summary: "Hand off BrowserHub session to iPhone", parametersDigest: Self.digest,
+                onBehalfOf: "BrowserHub", requestedTTLSeconds: 60, requestedMaxUses: 1,
+                risk: "strict", allowRemoteUnlock: true, preferRemoteUnlock: true
+            ))
+        }
+        let action = try #require(request.authorizeAction)
+        let response = daemon.handle(request, peer: peer)
+        let issued = try #require(response.actionAuthorized, "Unexpected denial: \(String(describing: response.error))")
+        #expect(issued.remainingUses == action.requestedMaxUses)
+        #expect(issued.authMethod == (kind == .macUIApp ? "local_biometrics" : "remote_ios_device_key"))
+        let consume = consumeRequest(issued.leaseId, kind: kind, subject: action.subject, operation: action.operation)
+        for invalid in [
+            Self.pinnedPeer(signingIdentifier: Self.gestureHubID, teamIdentifier: "M79H9K226Y"),
+            Self.pinnedPeer(signingIdentifier: Self.gestureHubID, isAdHoc: true),
+            Self.pinnedPeer(signingIdentifier: Self.gestureHubID, isAppleGenericSigned: false),
+            Self.pinnedPeer(signingIdentifier: Self.gestureHubID, teamIdentifier: nil),
+        ] {
+            for attempt in [request, consume] {
+                let response = daemon.handle(attempt, peer: invalid)
+                #expect(response.exitCode == .generalError)
+                #expect(response.error?.error == .leaseDenied)
+            }
+        }
+        #expect(daemon.handle(consume, peer: peer).actionConsumed?.remainingUses == issued.remainingUses - 1)
+    }
+
+    @Test("GestureHub cannot use other scopes, exceed client limits or access general IPC methods")
+    func gestureHubScopeRestrictions() {
+        let approver = Approver()
+        let daemon = makeDaemon(approver: approver)
+        let peer = Self.pinnedPeer(signingIdentifier: Self.gestureHubID)
+        func handoff(_ kind: IPCActionKind = .agentTool, subject: String = "browserhub",
+                     operation: String = "human_handoff", uses: Int = 1, risk: String = "strict") -> IPCRequestEnvelope {
+            authorizeRequest(kind: kind, subject: subject, operation: operation, ttl: 60, uses: uses, risk: risk)
+        }
+        var denied = [
+            handoff(.macUIApp), handoff(subject: "other"), handoff(operation: "exec_tool"),
+            handoff(risk: "standard"), handoff(uses: 2),
+            authorizeRequest(kind: .agentTool), authorizeRequest(operation: "exec_tool"),
+            authorizeRequest(subject: " "), authorizeRequest(risk: "strict"),
+            authorizeRequest(ttl: 901), authorizeRequest(ttl: 0),
+            authorizeRequest(uses: 51), authorizeRequest(uses: 0),
+            consumeRequest(UUID(), kind: .agentTool, subject: "other", operation: "human_handoff"),
+            consumeRequest(UUID(), kind: .agentTool, subject: "browserhub", operation: "exec_tool"),
+            consumeRequest(UUID(), kind: .macUIApp, subject: "browserhub", operation: "human_handoff"),
+            consumeRequest(UUID(), kind: .agentTool), consumeRequest(UUID(), operation: "exec_tool"),
+            IPCRequestEnvelope(method: .revokeAllLeases), IPCRequestEnvelope(method: .listApproverDevices),
+            IPCRequestEnvelope(method: .ping), IPCRequestEnvelope(method: .listKeys),
+            IPCRequestEnvelope(method: .runWithBroker),
+        ]
+        for (subject, operation) in [
+            (CydeckLiveScope.subject, "share_view"),
+            (RemoteAuthIntent.subject, "sign_in"),
+            (RemoteInvitation.subject, "deliver"),
+            (StudioPairingOptIn.subject, StudioPairingOptIn.operation),
+            (DaemonService.DesignStudioPairingScope.subject, DaemonService.DesignStudioPairingScope.operation),
+        ] {
+            denied.append(handoff(subject: subject, operation: operation))
+            denied.append(consumeRequest(UUID(), kind: .agentTool, subject: subject, operation: operation))
+            // A reserved subject cannot be reinterpreted as a target app name.
+            denied.append(authorizeRequest(subject: subject))
+            denied.append(consumeRequest(UUID(), subject: subject))
+        }
+        for attempt in denied {
+            let response = daemon.handle(attempt, peer: peer)
+            // A missing lease also returns leaseDenied, with exit code approvalDenied.
+            #expect(response.exitCode == .generalError, "Expected peer rejection for \(attempt)")
+            #expect(response.error?.error == .leaseDenied, "Expected peer rejection for \(attempt)")
+        }
+        #expect(approver.recorded.isEmpty)
+    }
+
     @Test("BrowserHub may only authorize and consume a strict single-use human handoff",
           arguments: ["dev.oozoofrog.browserctl", "dev.oozoofrog.BrowserHub"])
     func browserHubHandoff(identifier: String) throws {

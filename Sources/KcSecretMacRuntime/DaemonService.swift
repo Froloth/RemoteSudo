@@ -225,6 +225,37 @@ public final class DaemonService: @unchecked Sendable {
                 return false
             }
         }
+        // GestureHub combines mac-cu app control with BrowserHub handoff. Neither needs other IPC methods.
+        if peer.signingIdentifier == "dev.gesturehub.GestureHub" {
+            guard Self.isFirstPartySigned(peer), let normalized, !normalized.isEmpty,
+                  normalized != DesignStudioPairingScope.subject else { return false }
+            func allows(_ kind: IPCActionKind, subject: String, operation: String) -> Bool {
+                switch kind {
+                case .macUIApp:
+                    // mac-cu targets a bundle ID, falling back to the app name.
+                    return operation == "observe_and_act"
+                case .agentTool:
+                    return subject == "browserhub" && operation == "human_handoff"
+                }
+            }
+            switch request.method {
+            case .authorizeAction:
+                guard let action = request.authorizeAction,
+                      allows(action.kind, subject: action.subject, operation: action.operation) else { return false }
+                switch action.kind {
+                case .macUIApp:
+                    return action.risk == "standard" && (1...900).contains(action.requestedTTLSeconds)
+                        && (1...50).contains(action.requestedMaxUses)
+                case .agentTool:
+                    return action.risk == "strict" && action.requestedMaxUses == 1
+                }
+            case .consumeAction:
+                guard let action = request.consumeAction else { return false }
+                return allows(action.kind, subject: action.subject, operation: action.operation)
+            default:
+                return false
+            }
+        }
         // BrowserHub is restricted even on methods that normally accept any same-UID peer.
         if peer.signingIdentifier == "dev.oozoofrog.browserctl" || peer.signingIdentifier == "dev.oozoofrog.BrowserHub" {
             guard Self.isFirstPartySigned(peer) else { return false }
